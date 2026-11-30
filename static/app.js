@@ -375,9 +375,9 @@
         await navigator.clipboard.writeText(link);
         return true;
       } catch (error) {
-        shareLinkInput.select();
-        shareLinkInput.setSelectionRange(0, link.length);
         try {
+          shareLinkInput.select();
+          shareLinkInput.setSelectionRange(0, link.length);
           return document.execCommand("copy");
         } catch (fallbackError) {
           return false;
@@ -385,7 +385,7 @@
       }
     }
     document.querySelector("#copy-provider-link")?.addEventListener("click", async () => {
-      showShareNotice(await copyShareLink() ? "Link copied. Paste it anywhere to share it." : "Copy the link from the box above.");
+      showShareNotice(await copyShareLink() ? "Link copied. Paste it anywhere to share it." : "Couldn't copy the link. Try the Share or WhatsApp button.");
     });
     document.querySelector("#share-provider-link")?.addEventListener("click", async () => {
       const link = shareLinkInput?.value || "";
@@ -398,7 +398,7 @@
           if (error?.name === "AbortError") return;
         }
       }
-      showShareNotice(await copyShareLink() ? "Link copied. Paste it anywhere to share it." : "Copy the link from the box above.");
+      showShareNotice(await copyShareLink() ? "Link copied. Paste it anywhere to share it." : "Couldn't copy the link. Try the WhatsApp button.");
     });
 
     const presentationButton = document.querySelector("#toggle-presentation");

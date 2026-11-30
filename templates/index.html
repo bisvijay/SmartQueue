@@ -363,7 +363,7 @@
             {% endif %}
             {% set walkin_url = url_for('public_walk_in', provider_id=provider.id, _external=True) %}
             <div class="provider-share">
-              <label class="provider-share-label">Your queue link<input class="provider-share-link" id="provider-share-link" readonly value="{{ walkin_url }}" aria-label="Your queue link" /></label>
+              <input class="provider-share-link" id="provider-share-link" type="hidden" value="{{ walkin_url }}" />
               <div class="provider-share-actions">
                 <button class="button button-dark" id="copy-provider-link" type="button">Copy link</button>
                 <button class="button button-outline" id="share-provider-link" type="button">Share…</button>
