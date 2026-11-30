@@ -356,6 +356,51 @@
     const waitMetric = document.querySelector("#provider-wait-metric");
     const serviceDuration = Number(providerPage.dataset.serviceDuration) || 15;
     const staffCount = Number(providerPage.dataset.staffCount) || 1;
+    // Share the queue (walk-in) link: copy it, or hand it to the device's
+    // share sheet so the provider can send it by phone, WhatsApp, etc.
+    const shareLinkInput = document.querySelector("#provider-share-link");
+    const shareNotice = document.querySelector("#provider-share-notice");
+    let shareNoticeTimer = null;
+    function showShareNotice(message) {
+      if (!shareNotice) return;
+      shareNotice.textContent = message;
+      shareNotice.hidden = false;
+      window.clearTimeout(shareNoticeTimer);
+      shareNoticeTimer = window.setTimeout(() => { shareNotice.hidden = true; }, 4000);
+    }
+    async function copyShareLink() {
+      const link = shareLinkInput?.value || "";
+      if (!link) return false;
+      try {
+        await navigator.clipboard.writeText(link);
+        return true;
+      } catch (error) {
+        shareLinkInput.select();
+        shareLinkInput.setSelectionRange(0, link.length);
+        try {
+          return document.execCommand("copy");
+        } catch (fallbackError) {
+          return false;
+        }
+      }
+    }
+    document.querySelector("#copy-provider-link")?.addEventListener("click", async () => {
+      showShareNotice(await copyShareLink() ? "Link copied. Paste it anywhere to share it." : "Copy the link from the box above.");
+    });
+    document.querySelector("#share-provider-link")?.addEventListener("click", async () => {
+      const link = shareLinkInput?.value || "";
+      if (!link) return;
+      if (navigator.share) {
+        try {
+          await navigator.share({ title: "Join the queue on YouAreNext", text: "Join the queue on YouAreNext:", url: link });
+          return;
+        } catch (error) {
+          if (error?.name === "AbortError") return;
+        }
+      }
+      showShareNotice(await copyShareLink() ? "Link copied. Paste it anywhere to share it." : "Copy the link from the box above.");
+    });
+
     const presentationButton = document.querySelector("#toggle-presentation");
     const queueFilterHeading = document.querySelector(".heading-wait");
     let activeQueueFilter = "active";
@@ -1109,22 +1154,34 @@
     }
   });
 
-  // Country/state pickers: the state list is grouped by country in the
-  // markup; show only the chosen country's states and clear a state that
-  // belongs to a different country.
+  // Country/state pickers: the markup groups states by country, but the
+  // live select is rebuilt to contain only the chosen country's states.
+  // (Disabling/hiding the other country's optgroup left every state greyed
+  // out until a country was picked, left a stale state showing after a
+  // country switch, and does not refresh reliably in mobile pickers.)
   document.querySelectorAll("[data-country-select]").forEach((countrySelect) => {
     const stateSelect = countrySelect.closest("form")?.querySelector("[data-state-select]");
     if (!stateSelect) return;
+    const statesByCountry = {};
+    stateSelect.querySelectorAll("optgroup").forEach((group) => {
+      statesByCountry[group.dataset.countryGroup] = Array.from(group.querySelectorAll("option"), (option) => option.value);
+    });
     const syncStates = () => {
       const country = countrySelect.value;
-      let stateKept = false;
-      stateSelect.querySelectorAll("optgroup").forEach((group) => {
-        const matches = group.dataset.countryGroup === country;
-        group.disabled = !matches;
-        group.hidden = !matches;
-        if (matches && [...group.options].some((option) => option.value === stateSelect.value)) stateKept = true;
-      });
-      if (!stateKept) stateSelect.value = "";
+      const states = statesByCountry[country] || [];
+      const keep = states.includes(stateSelect.value) ? stateSelect.value : "";
+      stateSelect.innerHTML = "";
+      const placeholder = document.createElement("option");
+      placeholder.value = "";
+      placeholder.textContent = country ? "Choose a state" : "Choose a country first";
+      stateSelect.append(placeholder);
+      for (const state of states) {
+        const option = document.createElement("option");
+        option.value = state;
+        option.textContent = state;
+        stateSelect.append(option);
+      }
+      stateSelect.value = keep;
       stateSelect.disabled = !country;
     };
     countrySelect.addEventListener("change", syncStates);

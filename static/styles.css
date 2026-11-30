@@ -281,6 +281,12 @@ h1, h2, h3, p { margin-top: 0; }
 .provider-qr-card p { margin: 11px 0 0; color: #7d867b; font-size: 9px; line-height: 1.5; }
 .provider-qr-code { display: block; width: min(100%, 190px); aspect-ratio: 1; background: white; }
 .provider-qr-card .provider-qr-name { margin: 10px 0 0; color: var(--ink); font-size: 13px; font-weight: 700; line-height: 1.35; }
+.provider-share { width: 100%; margin-top: 14px; border-top: 1px solid var(--line, #e3e7e0); padding-top: 12px; }
+.provider-share-label { display: block; text-align: left; font-size: 11px; font-weight: 600; color: var(--ink); }
+.provider-share-link { width: 100%; margin-top: 6px; padding: 8px 10px; border: 1px solid var(--line, #e3e7e0); border-radius: 8px; background: var(--surface, #fff); color: #55604f; font-size: 11px; text-overflow: ellipsis; }
+.provider-share-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.provider-share-actions .button { flex: 1 1 auto; justify-content: center; text-decoration: none; }
+.presentation-expanded .provider-share { display: none; }
 .walk-in-card { grid-column: 2; }
 .walk-in-card .provider-settings-form { gap: 9px; }
 .presentation-expanded { width: min(1600px, calc(100% - 32px)); padding-top: 16px; }

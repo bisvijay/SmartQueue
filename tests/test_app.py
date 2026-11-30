@@ -1055,6 +1055,22 @@ class ApiTests(unittest.TestCase):
         listing = self.client.get("/")
         self.assertIn(b"Bettiah, Bihar, India", listing.data)
 
+    def test_provider_dashboard_has_copy_and_share_queue_link(self):
+        owner = self.create_account("provider", "share-link@example.com")
+        provider_id = str(owner["providerId"])
+        self.relogin("share-link@example.com")
+        dashboard = self.client.get("/?view=provider")
+        self.assertIn(b'id="provider-share-link"', dashboard.data)
+        self.assertIn(f"/providers/{provider_id}/walk-in".encode(), dashboard.data)
+        self.assertIn(b'id="copy-provider-link"', dashboard.data)
+        self.assertIn(b'id="share-provider-link"', dashboard.data)
+        self.assertIn(b"https://wa.me/?text=", dashboard.data)
+        self.assertIn(b"Join%20the%20queue%20at", dashboard.data)
+        script = self.client.get("/static/app.js")
+        self.assertIn(b"navigator.share", script.data)
+        self.assertIn(b"copy-provider-link", script.data)
+        script.close()
+
     def test_registered_healthcare_provider_is_discoverable_and_joinable_outside_default_location(self):
         response = self.client.post("/register", data={
             "name": "Sam Provider",

@@ -361,6 +361,16 @@
             {% else %}
             <p>Scan to find this listing and join the queue.</p>
             {% endif %}
+            {% set walkin_url = url_for('public_walk_in', provider_id=provider.id, _external=True) %}
+            <div class="provider-share">
+              <label class="provider-share-label">Your queue link<input class="provider-share-link" id="provider-share-link" readonly value="{{ walkin_url }}" aria-label="Your queue link" /></label>
+              <div class="provider-share-actions">
+                <button class="button button-dark" id="copy-provider-link" type="button">Copy link</button>
+                <button class="button button-outline" id="share-provider-link" type="button">Share…</button>
+                <a class="button button-outline" href="https://wa.me/?text={{ ('Join the queue at ' ~ provider.name ~ ' on YouAreNext: ' ~ walkin_url)|urlencode }}" target="_blank" rel="noopener">WhatsApp</a>
+              </div>
+              <p class="inline-notice" id="provider-share-notice" role="status" hidden></p>
+            </div>
             {% else %}
             <div class="dashboard-card-heading"><div><p class="eyebrow">CUSTOMER ENTRY</p><h2>Join the queue</h2></div></div>
             <p>Your listing QR code will be available after approval.</p>
