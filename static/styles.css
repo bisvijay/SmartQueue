@@ -746,6 +746,12 @@ html[data-theme="peacock"] {
 .service-option input { width: auto !important; min-height: 0 !important; padding: 0; border: 0; background: transparent; accent-color: var(--green); margin: 0; flex: 0 0 auto; }
 .service-minutes { color: var(--muted); font-size: 11px; font-weight: 600; }
 .service-times { display: grid; gap: 8px; }
+.days-picker { display: flex; flex-direction: column; gap: 6px; }
+.days-picker-label { color: #667166; font-size: 8px; font-weight: 700; }
+.days-picker small { color: #929990; font-size: 8px; }
+.days-picker-options { display: flex; flex-wrap: wrap; gap: 6px; }
+.day-option { display: inline-flex; align-items: center; gap: 4px; padding: 5px 9px; border: 1px solid var(--line, #e3e7e0); border-radius: 999px; font-size: 10px; cursor: pointer; }
+.day-option:has(input:checked) { background: var(--ink, #22301f); color: #fff; border-color: transparent; }
 .service-times-heading { margin: 0; color: #667166; font-size: 8px; font-weight: 700; }
 .service-times-heading small { color: #929990; font-weight: 400; }
 .provider-settings-form .service-time-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }

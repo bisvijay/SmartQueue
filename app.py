@@ -43,6 +43,21 @@ PROVIDER_CATEGORIES = {
     "Government": ("blue", "⌂"),
     "Other": ("mint", "✳"),
 }
+WEEKDAY_CODES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+POSTAL_CODE_PATTERNS = {"India": re.compile(r"^\d{6}$"), "USA": re.compile(r"^\d{5}$")}
+
+
+def valid_postal_code(country, value):
+    """ZIP/PIN check: 6 digits for India, 5 for the USA; without a known
+    country either length of plain digits is accepted."""
+    if not isinstance(value, str):
+        return False
+    pattern = POSTAL_CODE_PATTERNS.get(country)
+    if pattern:
+        return bool(pattern.fullmatch(value.strip()))
+    return bool(re.fullmatch(r"\d{5,6}", value.strip()))
+
+
 PROVIDER_LOCATIONS = {
     "India": [
         "Andaman and Nicobar Islands", "Andhra Pradesh", "Arunachal Pradesh",
@@ -375,6 +390,50 @@ def create_app(test_config=None):
         hour, minute = pair
         suffix = "AM" if hour < 12 else "PM"
         return f"{hour % 12 or 12}:{minute:02d} {suffix}"
+
+    def operation_days(provider):
+        days = provider.get("operationDays")
+        if not isinstance(days, list):
+            return []
+        return [day for day in WEEKDAY_CODES if day in days]
+
+    def days_label(days):
+        if len(days) == 7:
+            return "Every day"
+        indices = [WEEKDAY_CODES.index(day) for day in days]
+        parts = []
+
+        def flush(start, prev):
+            if prev - start >= 2:
+                parts.append(f"{WEEKDAY_CODES[start]}–{WEEKDAY_CODES[prev]}")
+            else:
+                parts.extend(WEEKDAY_CODES[start:prev + 1])
+
+        start = prev = indices[0]
+        for index in indices[1:]:
+            if index == prev + 1:
+                prev = index
+                continue
+            flush(start, prev)
+            start = prev = index
+        flush(start, prev)
+        return ", ".join(parts)
+
+    def provider_display_hours(provider):
+        """Public hours text derived from the Days-open picker plus the
+        opening/closing times; the legacy free-text hours are only a
+        fallback for listings that predate the picker."""
+        days = operation_days(provider)
+        opening = parse_hhmm(provider.get("openTime"))
+        closing = parse_hhmm(provider.get("closeTime"))
+        times = f"{format_hhmm(opening)} – {format_hhmm(closing)}" if opening and closing else ""
+        if days and times:
+            return f"{days_label(days)} · {times}"
+        if times:
+            return times
+        if days:
+            return days_label(days)
+        return provider.get("hours") or "Hours not set"
 
     def capacity_limit_minutes(provider, local_now=None):
         """Minutes of service the provider can still take today: the time
@@ -1405,10 +1464,7 @@ def create_app(test_config=None):
             and not provider_is_private(provider)
         ]
         for listed in providers:
-            opening = parse_hhmm(listed.get("openTime"))
-            closing = parse_hhmm(listed.get("closeTime"))
-            if opening and closing:
-                listed["hours"] = f"{format_hhmm(opening)} – {format_hhmm(closing)}"
+            listed["hours"] = provider_display_hours(listed)
         my_queues = []
         reviewable_visits = []
         user = current_user()
@@ -1492,6 +1548,7 @@ def create_app(test_config=None):
         if view == "admin":
             for item in all_providers:
                 item["approvalStatus"] = provider_approval_status(item)
+                item["hours"] = provider_display_hours(item)
         return render_template(
             "index.html",
             providers=providers,
@@ -1505,6 +1562,7 @@ def create_app(test_config=None):
             admin_providers=all_providers if view == "admin" else [],
             provider_categories=PROVIDER_CATEGORIES,
             provider_locations=PROVIDER_LOCATIONS,
+            weekday_codes=WEEKDAY_CODES,
             provider_timezones=PROVIDER_TIMEZONES,
             favorite_ids={str(item) for item in user.get("favoriteProviderIds", [])} if user and user.get("role") == "customer" else set(),
         )
@@ -1647,6 +1705,7 @@ def create_app(test_config=None):
             "country": request.form.get("country", "").strip(),
             "state": request.form.get("state", "").strip(),
             "city": request.form.get("city", "").strip(),
+            "postal_code": request.form.get("postal_code", "").strip(),
             "services": request.form.get("services", "").strip(),
         }
         password = request.form.get("password", "")
@@ -1684,6 +1743,14 @@ def create_app(test_config=None):
                 errors["state"] = "Choose the state for the selected country."
             if not form["city"] or len(form["city"]) > 100:
                 errors["city"] = "Enter your business city (up to 100 characters)."
+            if not valid_postal_code(form["country"], form["postal_code"]):
+                errors["postal_code"] = (
+                    "Enter the 6-digit PIN code for India."
+                    if form["country"] == "India"
+                    else "Enter the 5-digit ZIP code for the USA."
+                    if form["country"] == "USA"
+                    else "Enter your ZIP / PIN code (5 or 6 digits)."
+                )
             if services is None:
                 errors["services"] = "Enter up to 20 services, each no longer than 60 characters."
         photo_contents, photo_error = process_photo(request.files.get("photo"))
@@ -1746,6 +1813,8 @@ def create_app(test_config=None):
                     "country": form["country"],
                     "state": form["state"],
                     "city": form["city"],
+                    "postalCode": form["postal_code"],
+                    "operationDays": [],
                     "distance": "New listing",
                     "wait": 0,
                     "people": 0,
@@ -2470,9 +2539,9 @@ def create_app(test_config=None):
         if not isinstance(body, dict):
             raise ApiError(400, "Request body must be a JSON object.")
         allowed = {
-            "status", "name", "category", "address", "country", "state", "city", "description", "services", "hours",
+            "status", "name", "category", "address", "country", "state", "city", "postalCode", "description", "services", "hours",
             "serviceDuration", "serviceDurations", "contactEmail", "contactPhone",
-            "openTime", "closeTime", "timezone", "bufferMinutes", "carryForwardQueue", "staffCount",
+            "openTime", "closeTime", "operationDays", "timezone", "bufferMinutes", "carryForwardQueue", "staffCount",
             "privateListing", "queueFrozen",
         }
         if not body or set(body) - allowed:
@@ -2491,7 +2560,7 @@ def create_app(test_config=None):
                     if not isinstance(body[key], str) or not body[key].strip() or len(body[key].strip()) > limit:
                         raise ApiError(400, f"{key} must contain 1 to {limit} characters.")
                     provider[key] = body[key].strip()
-            if {"country", "state", "city"} & set(body):
+            if {"country", "state", "city", "postalCode"} & set(body):
                 # Location is edited as a set: a supplied country must be a
                 # supported one, a supplied state must belong to the
                 # resulting country, and empty values clear the fields
@@ -2499,18 +2568,27 @@ def create_app(test_config=None):
                 new_country = body.get("country", provider.get("country") or "")
                 new_state = body.get("state", provider.get("state") or "")
                 new_city = body.get("city", provider.get("city") or "")
-                if not isinstance(new_country, str) or not isinstance(new_state, str) or not isinstance(new_city, str):
-                    raise ApiError(400, "Country, state, and city must be text.")
-                new_country, new_state, new_city = new_country.strip(), new_state.strip(), new_city.strip()
+                new_postal = body.get("postalCode", provider.get("postalCode") or "")
+                if not isinstance(new_country, str) or not isinstance(new_state, str) or not isinstance(new_city, str) or not isinstance(new_postal, str):
+                    raise ApiError(400, "Country, state, city, and ZIP / PIN code must be text.")
+                new_country, new_state, new_city, new_postal = new_country.strip(), new_state.strip(), new_city.strip(), new_postal.strip()
                 if new_country and new_country not in PROVIDER_LOCATIONS:
                     raise ApiError(400, "Choose a valid country.")
                 if new_state and (not new_country or new_state not in PROVIDER_LOCATIONS[new_country]):
                     raise ApiError(400, "Choose the state for the selected country.")
                 if len(new_city) > 100:
                     raise ApiError(400, "City must be no longer than 100 characters.")
+                if new_postal and not valid_postal_code(new_country, new_postal):
+                    raise ApiError(400, "Enter the 6-digit PIN code for India or the 5-digit ZIP code for the USA.")
                 provider["country"] = new_country or None
                 provider["state"] = new_state or None
                 provider["city"] = new_city or None
+                provider["postalCode"] = new_postal or None
+            if "operationDays" in body:
+                days = body["operationDays"]
+                if not isinstance(days, list) or any(day not in WEEKDAY_CODES for day in days):
+                    raise ApiError(400, "Days open must be a list of weekday codes (Mon to Sun).")
+                provider["operationDays"] = [day for day in WEEKDAY_CODES if day in days]
             if "description" in body:
                 description = body["description"]
                 if not isinstance(description, str) or len(description.strip()) > 160:

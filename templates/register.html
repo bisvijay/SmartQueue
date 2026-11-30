@@ -135,7 +135,7 @@
                 <select id="country" name="country" data-country-select autocomplete="country-name">
                   <option value="">Choose a country</option>
                   {% for country in provider_locations %}
-                  <option value="{{ country }}" {% if form.get('country') == country %}selected{% endif %}>{{ country }}</option>
+                  <option value="{{ country }}" {% if form.get('country', 'India') == country %}selected{% endif %}>{{ country }}</option>
                   {% endfor %}
                 </select>
                 {% if errors.get('country') %}<small class="field-error">{{ errors.country }}</small>{% endif %}
@@ -158,6 +158,11 @@
                 <label for="city">City</label>
                 <input id="city" name="city" autocomplete="address-level2" maxlength="100" value="{{ form.get('city', '') }}" placeholder="e.g. Bettiah" />
                 {% if errors.get('city') %}<small class="field-error">{{ errors.city }}</small>{% endif %}
+              </div>
+              <div class="registration-field">
+                <label for="postal-code">ZIP / PIN code</label>
+                <input id="postal-code" name="postal_code" data-postal-input autocomplete="postal-code" inputmode="numeric" maxlength="6" value="{{ form.get('postal_code', '') }}" placeholder="e.g. 845438" />
+                {% if errors.get('postal_code') %}<small class="field-error">{{ errors.postal_code }}</small>{% endif %}
               </div>
               <div class="registration-field">
                 <label for="services">Services <span>(optional, comma-separated)</span></label>

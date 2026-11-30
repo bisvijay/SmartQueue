@@ -266,6 +266,7 @@ class PostgresStoreTests(unittest.TestCase):
                 "country": "USA",
                 "state": "Washington",
                 "city": "Seattle",
+                "postal_code": "98008",
                 "services": "Cut, Color",
             })
             self.assertEqual(response.status_code, 303, response.get_data(as_text=True))
@@ -398,6 +399,7 @@ class ApiTests(unittest.TestCase):
                 "country": "USA",
                 "state": "Washington",
                 "city": "Seattle",
+                "postal_code": "98008",
                 "services": "Cut, Color",
             })
         response = self.client.post("/register", data=data)
@@ -550,6 +552,7 @@ class ApiTests(unittest.TestCase):
             "country": "India",
             "state": "Maharashtra",
             "city": "Mumbai",
+            "postal_code": "400001",
             "services": "Consultation",
         })
         self.assertEqual(registration.status_code, 303)
@@ -968,6 +971,7 @@ class ApiTests(unittest.TestCase):
             "country": "USA",
             "state": "Washington",
             "city": "Seattle",
+            "postal_code": "98008",
             "services": "Cut, Color",
         })
         self.assertEqual(response.status_code, 303)
@@ -1017,6 +1021,7 @@ class ApiTests(unittest.TestCase):
             "country": "USA",
             "state": "Bihar",
             "city": "Seattle",
+            "postal_code": "98008",
             "services": "Cut",
         })
         self.assertEqual(mismatched.status_code, 400)
@@ -1040,20 +1045,68 @@ class ApiTests(unittest.TestCase):
 
         moved = self.client.patch(f"/api/providers/{provider_id}", json={
             "country": "India", "state": "Bihar", "city": "Bettiah",
+            "postalCode": "845438",
         })
         self.assertEqual(moved.status_code, 200, moved.get_data(as_text=True))
         provider = self.store.get("providers", provider_id)
         self.assertEqual(
-            (provider["country"], provider["state"], provider["city"]),
-            ("India", "Bihar", "Bettiah"),
+            (provider["country"], provider["state"], provider["city"], provider["postalCode"]),
+            ("India", "Bihar", "Bettiah", "845438"),
         )
         bad_move = self.client.patch(f"/api/providers/{provider_id}", json={
             "country": "India", "state": "Washington", "city": "Bettiah",
+            "postalCode": "845438",
         })
         self.assertEqual(bad_move.status_code, 400)
+        bad_pin = self.client.patch(f"/api/providers/{provider_id}", json={"postalCode": "84543"})
+        self.assertEqual(bad_pin.status_code, 400)
 
         listing = self.client.get("/")
-        self.assertIn(b"Bettiah, Bihar, India", listing.data)
+        self.assertIn(b"Bettiah, Bihar 845438, India", listing.data)
+
+    def test_registration_defaults_india_and_validates_pin(self):
+        page = self.client.get("/register")
+        self.assertIn(b'<option value="India" selected>India</option>', page.data)
+        bad = self.client.post("/register", data={
+            "name": "Bad Pin",
+            "email": "badpin@example.com",
+            "phone": "",
+            "password": "another-long-password",
+            "confirm_password": "another-long-password",
+            "role": "provider",
+            "business_name": "Bad Pin Salon",
+            "category": "Salon",
+            "address": "1 Station Road",
+            "country": "India",
+            "state": "Bihar",
+            "city": "Bettiah",
+            "postal_code": "84543",
+            "services": "Cut",
+        })
+        self.assertEqual(bad.status_code, 400)
+        self.assertIn(b"6-digit PIN code", bad.data)
+
+    def test_provider_operation_days_drive_display_hours(self):
+        owner = self.create_account("provider", "days@example.com")
+        provider_id = str(owner["providerId"])
+        self.relogin("days@example.com")
+        dashboard = self.client.get("/?view=provider")
+        self.assertNotIn(b'name="hours"', dashboard.data)
+        self.assertIn(b'name="operationDays"', dashboard.data)
+        self.assertIn(b'name="postalCode"', dashboard.data)
+
+        saved = self.client.patch(f"/api/providers/{provider_id}", json={
+            "operationDays": ["Sat", "Mon", "Tue", "Wed", "Thu", "Fri"],
+            "openTime": "09:00", "closeTime": "18:00",
+        })
+        self.assertEqual(saved.status_code, 200, saved.get_data(as_text=True))
+        provider = self.store.get("providers", provider_id)
+        self.assertEqual(provider["operationDays"], ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat"])
+        listing = self.client.get("/")
+        self.assertIn("Mon–Sat · 9:00 AM – 6:00 PM".encode(), listing.data)
+
+        bad_days = self.client.patch(f"/api/providers/{provider_id}", json={"operationDays": ["Funday"]})
+        self.assertEqual(bad_days.status_code, 400)
 
     def test_provider_dashboard_has_copy_and_share_queue_link(self):
         owner = self.create_account("provider", "share-link@example.com")
@@ -1084,6 +1137,7 @@ class ApiTests(unittest.TestCase):
             "country": "USA",
             "state": "Oregon",
             "city": "Portland",
+            "postal_code": "98008",
             "services": "Consultation, Follow-up",
         })
         self.assertEqual(response.status_code, 303)
@@ -1138,6 +1192,7 @@ class ApiTests(unittest.TestCase):
             "country": "USA",
             "state": "Washington",
             "city": "Seattle",
+            "postal_code": "98008",
             "services": "Cut, Color",
             "photo": (image_buffer, "salon.png", "image/png"),
         }
@@ -1233,6 +1288,7 @@ class ApiTests(unittest.TestCase):
             "country": "USA",
             "state": "Washington",
             "city": "Seattle",
+            "postal_code": "98008",
             "services": "Cut, Color",
             "photo": (image_buffer, "salon.png", "image/png"),
         }, content_type="multipart/form-data")
@@ -1614,7 +1670,8 @@ class ApiTests(unittest.TestCase):
         self.assertIn(b'name="contactEmail"', page.data)
         self.assertIn(b'name="contactPhone"', page.data)
         self.assertIn(b'name="services"', page.data)
-        self.assertIn(b'name="hours"', page.data)
+        self.assertNotIn(b'name="hours"', page.data)
+        self.assertIn(b'name="operationDays"', page.data)
         self.assertIn(b'name="serviceDuration"', page.data)
 
         image_buffer = BytesIO()

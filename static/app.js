@@ -743,11 +743,12 @@
             country: values.get("country"),
             state: values.get("state"),
             city: values.get("city"),
+            postalCode: values.get("postalCode"),
             description: values.get("description"),
             contactEmail: values.get("contactEmail"),
             contactPhone: values.get("contactPhone"),
             services: values.get("services").split(",").map((service) => service.trim()).filter(Boolean),
-            hours: values.get("hours"),
+            operationDays: [...form.querySelectorAll('input[name="operationDays"]:checked')].map((input) => input.value),
             serviceDuration: Number(values.get("serviceDuration")),
             staffCount: Number(values.get("staffCount")),
             serviceDurations,
@@ -1160,7 +1161,24 @@
   // out until a country was picked, left a stale state showing after a
   // country switch, and does not refresh reliably in mobile pickers.)
   document.querySelectorAll("[data-country-select]").forEach((countrySelect) => {
-    const stateSelect = countrySelect.closest("form")?.querySelector("[data-state-select]");
+    const form = countrySelect.closest("form");
+    const postalInput = form?.querySelector("[data-postal-input]");
+    const syncPostal = () => {
+      if (!postalInput) return;
+      if (countrySelect.value === "India") {
+        postalInput.maxLength = 6;
+        postalInput.placeholder = "e.g. 845438";
+      } else if (countrySelect.value === "USA") {
+        postalInput.maxLength = 5;
+        postalInput.placeholder = "e.g. 98506";
+      } else {
+        postalInput.maxLength = 6;
+        postalInput.placeholder = "ZIP / PIN code";
+      }
+    };
+    countrySelect.addEventListener("change", syncPostal);
+    syncPostal();
+    const stateSelect = form?.querySelector("[data-state-select]");
     if (!stateSelect) return;
     const statesByCountry = {};
     stateSelect.querySelectorAll("optgroup").forEach((group) => {

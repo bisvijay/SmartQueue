@@ -196,7 +196,7 @@
                   <div class="rating"><span aria-hidden="true">★</span> {{ provider.rating }} <span class="review-count">({{ provider.reviews }})</span></div>
                 </div>
                 <p class="provider-description">{{ provider.description }}</p>
-                <p class="provider-address"><span aria-hidden="true">⌖</span> {{ provider.address }}{% if provider.city or provider.state or provider.country %} · {{ [provider.city, provider.state, provider.country]|select|join(', ') }}{% endif %}</p>
+                <p class="provider-address"><span aria-hidden="true">⌖</span> {{ provider.address }}{% if provider.city or provider.state or provider.country %} · {{ provider.city or '' }}{% if provider.state %}{% if provider.city %}, {% endif %}{{ provider.state }}{% endif %}{% if provider.postalCode %} {{ provider.postalCode }}{% endif %}{% if provider.country %}{% if provider.city or provider.state %}, {% endif %}{{ provider.country }}{% endif %}{% endif %}</p>
                 {% if provider.contactEmail or provider.contactPhone %}
                 <div class="provider-contact" aria-label="Business contact">
                   {% if provider.contactEmail %}<a href="mailto:{{ provider.contactEmail }}"><span aria-hidden="true">✉</span>{{ provider.contactEmail }}</a>{% endif %}
@@ -397,17 +397,26 @@
               <label>Country<select name="country" data-country-select><option value="">Choose a country</option>{% for country in provider_locations %}<option value="{{ country }}" {% if provider.country == country %}selected{% endif %}>{{ country }}</option>{% endfor %}</select></label>
               <label>State<select name="state" data-state-select><option value="">Choose a state</option>{% for country, states in provider_locations.items() %}<optgroup label="{{ country }}" data-country-group="{{ country }}">{% for state in states %}<option value="{{ state }}" {% if provider.state == state %}selected{% endif %}>{{ state }}</option>{% endfor %}</optgroup>{% endfor %}</select></label>
               <label>City<input name="city" maxlength="100" value="{{ provider.city or '' }}" placeholder="e.g. Bettiah" /></label>
+              <label>ZIP / PIN code<input name="postalCode" data-postal-input inputmode="numeric" maxlength="6" value="{{ provider.postalCode or '' }}" placeholder="e.g. 845438" /></label>
               <label>Tagline <small>Short description shown on your public listing (160 characters max)</small><input name="description" maxlength="160" value="{{ provider.description or '' }}" placeholder="e.g. Friendly neighborhood care, without the wait" /></label>
               <label>Business contact email<input name="contactEmail" type="email" maxlength="254" value="{{ provider.contactEmail or '' }}" autocomplete="email" /></label>
               <label>Business contact phone <small>Indian numbers default to +91; use +country code otherwise</small><input name="contactPhone" type="tel" maxlength="24" value="{{ provider.contactPhone or '' }}" autocomplete="tel" placeholder="98765 43210" /></label>
               <p class="provider-contact-note">These details appear on your public business listing.</p>
               <label class="checkbox-label"><input name="privateListing" type="checkbox" {% if provider.privateListing %}checked{% endif %} /> Keep my listing private <small>Hidden from the home page and search. Customers can still join your queue with your QR code or as walk-ins, and you keep full use of your dashboard.</small></label>
               <label>Services <small>Comma separated, up to 20 items (60 characters each)</small><input name="services" maxlength="500" value="{{ provider.services|join(', ') }}" /></label>
-              <label>Opening hours<input name="hours" maxlength="100" required value="{{ provider.hours }}" placeholder="e.g. Mon–Sat, 9 AM–6 PM" /></label>
               <label>Average service time (minutes)<input name="serviceDuration" type="number" min="1" max="180" required value="{{ provider.serviceDuration|default(15) }}" /></label>
               <label>Staff serving at the same time <small>How many customers your team can serve at once — one per staff member, chair, or counter.</small><input name="staffCount" type="number" min="1" max="20" value="{{ provider.staffCount if provider.staffCount is defined and provider.staffCount is not none else 1 }}" /></label>
               <div class="service-times">
                 <p class="service-times-heading">Your day <small>Set opening and closing times to switch on daily capacity limits, the buffer waitlist, and end-of-day queue handling.</small></p>
+                <div class="days-picker">
+                  <span class="days-picker-label">Days open</span>
+                  <div class="days-picker-options">
+                    {% for day in weekday_codes %}
+                    <label class="day-option"><input type="checkbox" name="operationDays" value="{{ day }}" {% if day in (provider.operationDays or []) %}checked{% endif %} />{{ day }}</label>
+                    {% endfor %}
+                  </div>
+                  <small>Your listing shows these days with your opening and closing times.</small>
+                </div>
                 <label>Opening time<input name="openTime" type="time" value="{{ provider.openTime or '' }}" /></label>
                 <label>Closing time<input name="closeTime" type="time" value="{{ provider.closeTime or '' }}" /></label>
                 <label>Timezone<select name="timezone">{% for zone, label in provider_timezones.items() %}<option value="{{ zone }}" {% if (provider.timezone or 'Asia/Kolkata') == zone %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
