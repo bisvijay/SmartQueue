@@ -127,8 +127,37 @@
               </div>
               <div class="registration-field">
                 <label for="address">Business address</label>
-                <input id="address" name="address" autocomplete="street-address" maxlength="200" value="{{ form.get('address', '') }}" placeholder="Street, city, state" />
+                <input id="address" name="address" autocomplete="street-address" maxlength="200" value="{{ form.get('address', '') }}" placeholder="Street address" />
                 {% if errors.get('address') %}<small class="field-error">{{ errors.address }}</small>{% endif %}
+              </div>
+              <div class="registration-field">
+                <label for="country">Country</label>
+                <select id="country" name="country" data-country-select autocomplete="country-name">
+                  <option value="">Choose a country</option>
+                  {% for country in provider_locations %}
+                  <option value="{{ country }}" {% if form.get('country') == country %}selected{% endif %}>{{ country }}</option>
+                  {% endfor %}
+                </select>
+                {% if errors.get('country') %}<small class="field-error">{{ errors.country }}</small>{% endif %}
+              </div>
+              <div class="registration-field">
+                <label for="state">State</label>
+                <select id="state" name="state" data-state-select autocomplete="address-level1">
+                  <option value="">Choose a state</option>
+                  {% for country, states in provider_locations.items() %}
+                  <optgroup label="{{ country }}" data-country-group="{{ country }}">
+                    {% for state in states %}
+                    <option value="{{ state }}" {% if form.get('state') == state %}selected{% endif %}>{{ state }}</option>
+                    {% endfor %}
+                  </optgroup>
+                  {% endfor %}
+                </select>
+                {% if errors.get('state') %}<small class="field-error">{{ errors.state }}</small>{% endif %}
+              </div>
+              <div class="registration-field">
+                <label for="city">City</label>
+                <input id="city" name="city" autocomplete="address-level2" maxlength="100" value="{{ form.get('city', '') }}" placeholder="e.g. Bettiah" />
+                {% if errors.get('city') %}<small class="field-error">{{ errors.city }}</small>{% endif %}
               </div>
               <div class="registration-field">
                 <label for="services">Services <span>(optional, comma-separated)</span></label>

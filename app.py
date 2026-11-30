@@ -43,6 +43,30 @@ PROVIDER_CATEGORIES = {
     "Government": ("blue", "⌂"),
     "Other": ("mint", "✳"),
 }
+PROVIDER_LOCATIONS = {
+    "India": [
+        "Andaman and Nicobar Islands", "Andhra Pradesh", "Arunachal Pradesh",
+        "Assam", "Bihar", "Chandigarh", "Chhattisgarh",
+        "Dadra and Nagar Haveli and Daman and Diu", "Delhi", "Goa", "Gujarat",
+        "Haryana", "Himachal Pradesh", "Jammu and Kashmir", "Jharkhand",
+        "Karnataka", "Kerala", "Ladakh", "Lakshadweep", "Madhya Pradesh",
+        "Maharashtra", "Manipur", "Meghalaya", "Mizoram", "Nagaland", "Odisha",
+        "Puducherry", "Punjab", "Rajasthan", "Sikkim", "Tamil Nadu",
+        "Telangana", "Tripura", "Uttar Pradesh", "Uttarakhand", "West Bengal",
+    ],
+    "USA": [
+        "Alabama", "Alaska", "Arizona", "Arkansas", "California", "Colorado",
+        "Connecticut", "Delaware", "District of Columbia", "Florida",
+        "Georgia", "Hawaii", "Idaho", "Illinois", "Indiana", "Iowa", "Kansas",
+        "Kentucky", "Louisiana", "Maine", "Maryland", "Massachusetts",
+        "Michigan", "Minnesota", "Mississippi", "Missouri", "Montana",
+        "Nebraska", "Nevada", "New Hampshire", "New Jersey", "New Mexico",
+        "New York", "North Carolina", "North Dakota", "Ohio", "Oklahoma",
+        "Oregon", "Pennsylvania", "Rhode Island", "South Carolina",
+        "South Dakota", "Tennessee", "Texas", "Utah", "Vermont", "Virginia",
+        "Washington", "West Virginia", "Wisconsin", "Wyoming",
+    ],
+}
 PROVIDER_TIMEZONES = {
     "Asia/Kolkata": "India (UTC+5:30)",
     "America/Los_Angeles": "US Pacific",
@@ -735,6 +759,7 @@ def create_app(test_config=None):
                 form=form or {},
                 errors=errors or {},
                 provider_categories=PROVIDER_CATEGORIES,
+                provider_locations=PROVIDER_LOCATIONS,
                 created=created,
                 photo_staged=photo_staged,
             ),
@@ -1479,6 +1504,7 @@ def create_app(test_config=None):
             serving_slots_full=serving_slots_full if view == "provider" else False,
             admin_providers=all_providers if view == "admin" else [],
             provider_categories=PROVIDER_CATEGORIES,
+            provider_locations=PROVIDER_LOCATIONS,
             provider_timezones=PROVIDER_TIMEZONES,
             favorite_ids={str(item) for item in user.get("favoriteProviderIds", [])} if user and user.get("role") == "customer" else set(),
         )
@@ -1618,6 +1644,9 @@ def create_app(test_config=None):
             "business_name": request.form.get("business_name", "").strip(),
             "category": request.form.get("category", "").strip(),
             "address": request.form.get("address", "").strip(),
+            "country": request.form.get("country", "").strip(),
+            "state": request.form.get("state", "").strip(),
+            "city": request.form.get("city", "").strip(),
             "services": request.form.get("services", "").strip(),
         }
         password = request.form.get("password", "")
@@ -1649,6 +1678,12 @@ def create_app(test_config=None):
                 errors["category"] = "Choose a business category."
             if not form["address"] or len(form["address"]) > 200:
                 errors["address"] = "Enter your business address (up to 200 characters)."
+            if form["country"] not in PROVIDER_LOCATIONS:
+                errors["country"] = "Choose your business country."
+            elif form["state"] not in PROVIDER_LOCATIONS[form["country"]]:
+                errors["state"] = "Choose the state for the selected country."
+            if not form["city"] or len(form["city"]) > 100:
+                errors["city"] = "Enter your business city (up to 100 characters)."
             if services is None:
                 errors["services"] = "Enter up to 20 services, each no longer than 60 characters."
         photo_contents, photo_error = process_photo(request.files.get("photo"))
@@ -1708,6 +1743,9 @@ def create_app(test_config=None):
                     "category": form["category"],
                     "description": "",
                     "address": form["address"],
+                    "country": form["country"],
+                    "state": form["state"],
+                    "city": form["city"],
                     "distance": "New listing",
                     "wait": 0,
                     "people": 0,
@@ -2432,7 +2470,7 @@ def create_app(test_config=None):
         if not isinstance(body, dict):
             raise ApiError(400, "Request body must be a JSON object.")
         allowed = {
-            "status", "name", "category", "address", "description", "services", "hours",
+            "status", "name", "category", "address", "country", "state", "city", "description", "services", "hours",
             "serviceDuration", "serviceDurations", "contactEmail", "contactPhone",
             "openTime", "closeTime", "timezone", "bufferMinutes", "carryForwardQueue", "staffCount",
             "privateListing", "queueFrozen",
@@ -2453,6 +2491,26 @@ def create_app(test_config=None):
                     if not isinstance(body[key], str) or not body[key].strip() or len(body[key].strip()) > limit:
                         raise ApiError(400, f"{key} must contain 1 to {limit} characters.")
                     provider[key] = body[key].strip()
+            if {"country", "state", "city"} & set(body):
+                # Location is edited as a set: a supplied country must be a
+                # supported one, a supplied state must belong to the
+                # resulting country, and empty values clear the fields
+                # (listings created before these fields existed have none).
+                new_country = body.get("country", provider.get("country") or "")
+                new_state = body.get("state", provider.get("state") or "")
+                new_city = body.get("city", provider.get("city") or "")
+                if not isinstance(new_country, str) or not isinstance(new_state, str) or not isinstance(new_city, str):
+                    raise ApiError(400, "Country, state, and city must be text.")
+                new_country, new_state, new_city = new_country.strip(), new_state.strip(), new_city.strip()
+                if new_country and new_country not in PROVIDER_LOCATIONS:
+                    raise ApiError(400, "Choose a valid country.")
+                if new_state and (not new_country or new_state not in PROVIDER_LOCATIONS[new_country]):
+                    raise ApiError(400, "Choose the state for the selected country.")
+                if len(new_city) > 100:
+                    raise ApiError(400, "City must be no longer than 100 characters.")
+                provider["country"] = new_country or None
+                provider["state"] = new_state or None
+                provider["city"] = new_city or None
             if "description" in body:
                 description = body["description"]
                 if not isinstance(description, str) or len(description.strip()) > 160:

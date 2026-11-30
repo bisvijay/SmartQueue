@@ -695,6 +695,9 @@
             name: values.get("name"),
             category: values.get("category"),
             address: values.get("address"),
+            country: values.get("country"),
+            state: values.get("state"),
+            city: values.get("city"),
             description: values.get("description"),
             contactEmail: values.get("contactEmail"),
             contactPhone: values.get("contactPhone"),
@@ -1104,6 +1107,28 @@
       button.disabled = false;
       showError(error.message);
     }
+  });
+
+  // Country/state pickers: the state list is grouped by country in the
+  // markup; show only the chosen country's states and clear a state that
+  // belongs to a different country.
+  document.querySelectorAll("[data-country-select]").forEach((countrySelect) => {
+    const stateSelect = countrySelect.closest("form")?.querySelector("[data-state-select]");
+    if (!stateSelect) return;
+    const syncStates = () => {
+      const country = countrySelect.value;
+      let stateKept = false;
+      stateSelect.querySelectorAll("optgroup").forEach((group) => {
+        const matches = group.dataset.countryGroup === country;
+        group.disabled = !matches;
+        group.hidden = !matches;
+        if (matches && [...group.options].some((option) => option.value === stateSelect.value)) stateKept = true;
+      });
+      if (!stateKept) stateSelect.value = "";
+      stateSelect.disabled = !country;
+    };
+    countrySelect.addEventListener("change", syncStates);
+    syncStates();
   });
 
   const providerFields = document.querySelector("#provider-fields");

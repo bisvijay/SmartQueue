@@ -88,7 +88,7 @@
         <section class="discover-section" id="discover">
           <div class="section-heading">
             <div><p class="eyebrow">THE GOOD STUFF, RIGHT AROUND YOU</p><h2>Where to next?</h2></div>
-            <span class="updated-note"><span class="status-dot"></span> Queue snapshots · Seattle</span>
+            <span class="updated-note"><span class="status-dot"></span> Queue snapshots · Live</span>
           </div>
           <div class="search-bar">
             <label class="search-field">
@@ -196,7 +196,7 @@
                   <div class="rating"><span aria-hidden="true">★</span> {{ provider.rating }} <span class="review-count">({{ provider.reviews }})</span></div>
                 </div>
                 <p class="provider-description">{{ provider.description }}</p>
-                <p class="provider-address"><span aria-hidden="true">⌖</span> {{ provider.address }}</p>
+                <p class="provider-address"><span aria-hidden="true">⌖</span> {{ provider.address }}{% if provider.city or provider.state or provider.country %} · {{ [provider.city, provider.state, provider.country]|select|join(', ') }}{% endif %}</p>
                 {% if provider.contactEmail or provider.contactPhone %}
                 <div class="provider-contact" aria-label="Business contact">
                   {% if provider.contactEmail %}<a href="mailto:{{ provider.contactEmail }}"><span aria-hidden="true">✉</span>{{ provider.contactEmail }}</a>{% endif %}
@@ -384,6 +384,9 @@
               <label>Business name<input name="name" maxlength="120" required value="{{ provider.name }}" /></label>
               <label>Category<select name="category">{% for category in provider_categories %}<option value="{{ category }}" {% if category == provider.category %}selected{% endif %}>{{ category }}</option>{% endfor %}</select></label>
               <label>Address<input name="address" maxlength="200" required value="{{ provider.address }}" /></label>
+              <label>Country<select name="country" data-country-select><option value="">Choose a country</option>{% for country in provider_locations %}<option value="{{ country }}" {% if provider.country == country %}selected{% endif %}>{{ country }}</option>{% endfor %}</select></label>
+              <label>State<select name="state" data-state-select><option value="">Choose a state</option>{% for country, states in provider_locations.items() %}<optgroup label="{{ country }}" data-country-group="{{ country }}">{% for state in states %}<option value="{{ state }}" {% if provider.state == state %}selected{% endif %}>{{ state }}</option>{% endfor %}</optgroup>{% endfor %}</select></label>
+              <label>City<input name="city" maxlength="100" value="{{ provider.city or '' }}" placeholder="e.g. Bettiah" /></label>
               <label>Tagline <small>Short description shown on your public listing (160 characters max)</small><input name="description" maxlength="160" value="{{ provider.description or '' }}" placeholder="e.g. Friendly neighborhood care, without the wait" /></label>
               <label>Business contact email<input name="contactEmail" type="email" maxlength="254" value="{{ provider.contactEmail or '' }}" autocomplete="email" /></label>
               <label>Business contact phone <small>Indian numbers default to +91; use +country code otherwise</small><input name="contactPhone" type="tel" maxlength="24" value="{{ provider.contactPhone or '' }}" autocomplete="tel" placeholder="98765 43210" /></label>

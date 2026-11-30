@@ -263,6 +263,9 @@ class PostgresStoreTests(unittest.TestCase):
                 "business_name": "Jamie's Service",
                 "category": "Salon",
                 "address": "123 Main Street, Seattle",
+                "country": "USA",
+                "state": "Washington",
+                "city": "Seattle",
                 "services": "Cut, Color",
             })
             self.assertEqual(response.status_code, 303, response.get_data(as_text=True))
@@ -270,6 +273,9 @@ class PostgresStoreTests(unittest.TestCase):
             provider = next(iter(records["providers"].values()))
             # The provider ID must stay the UUID string Postgres uses.
             self.assertEqual(_uuid(provider["id"]), provider["id"])
+            self.assertEqual(provider["country"], "USA")
+            self.assertEqual(provider["state"], "Washington")
+            self.assertEqual(provider["city"], "Seattle")
             self.assertEqual(provider["approvalStatus"], "pending")
             user = next(iter(records["users"].values()))
             self.assertEqual(user["providerId"], provider["id"])
@@ -389,6 +395,9 @@ class ApiTests(unittest.TestCase):
                 "business_name": "Jamie's Service",
                 "category": "Salon",
                 "address": "123 Main Street, Seattle",
+                "country": "USA",
+                "state": "Washington",
+                "city": "Seattle",
                 "services": "Cut, Color",
             })
         response = self.client.post("/register", data=data)
@@ -432,6 +441,8 @@ class ApiTests(unittest.TestCase):
         response = self.client.get("/")
         self.assertEqual(response.status_code, 200)
         self.assertIn(b"Willow &amp; Sage", response.data)
+        self.assertIn(b"Queue snapshots \xc2\xb7 Live", response.data)
+        self.assertNotIn(b"Queue snapshots \xc2\xb7 Seattle", response.data)
         self.assertIn(b"Sign up", response.data)
         self.assertIn(b"\xc2\xa9 2026 YouAreNext", response.data)
         self.assertNotIn(b"\xc2\xa9 2025", response.data)
@@ -536,6 +547,9 @@ class ApiTests(unittest.TestCase):
             "business_name": "Pending Sample Service",
             "category": "Healthcare",
             "address": "Mumbai, India",
+            "country": "India",
+            "state": "Maharashtra",
+            "city": "Mumbai",
             "services": "Consultation",
         })
         self.assertEqual(registration.status_code, 303)
@@ -951,6 +965,9 @@ class ApiTests(unittest.TestCase):
             "business_name": "Taylor's Salon",
             "category": "Salon",
             "address": "123 Main Street, Seattle",
+            "country": "USA",
+            "state": "Washington",
+            "city": "Seattle",
             "services": "Cut, Color",
         })
         self.assertEqual(response.status_code, 303)
@@ -985,6 +1002,59 @@ class ApiTests(unittest.TestCase):
         self.assertIn(b'name="contactEmail"', dashboard.data)
         self.assertIn(b'value="taylor@example.com"', dashboard.data)
 
+    def test_provider_location_fields_validate_and_update(self):
+        # A state that does not belong to the chosen country is rejected at
+        # registration and no account is created.
+        mismatched = self.client.post("/register", data={
+            "name": "Taylor Lee",
+            "email": "mismatch@example.com",
+            "password": "another-long-password",
+            "confirm_password": "another-long-password",
+            "role": "provider",
+            "business_name": "Mismatch Salon",
+            "category": "Salon",
+            "address": "123 Main Street",
+            "country": "USA",
+            "state": "Bihar",
+            "city": "Seattle",
+            "services": "Cut",
+        })
+        self.assertEqual(mismatched.status_code, 400)
+        self.assertIn(b"Choose the state for the selected country", mismatched.data)
+        self.assertEqual(self.store.list("users"), [])
+
+        owner = self.create_account("provider", "location-owner@example.com")
+        provider_id = str(owner["providerId"])
+        self.relogin("location-owner@example.com")
+        provider = self.store.get("providers", provider_id)
+        self.assertEqual(
+            (provider["country"], provider["state"], provider["city"]),
+            ("USA", "Washington", "Seattle"),
+        )
+        dashboard = self.client.get("/?view=provider")
+        self.assertIn(b'name="country"', dashboard.data)
+        self.assertIn(b'name="state"', dashboard.data)
+        self.assertIn(b'name="city"', dashboard.data)
+        self.assertIn(b"Bihar", dashboard.data)
+        self.assertIn(b"Washington", dashboard.data)
+
+        moved = self.client.patch(f"/api/providers/{provider_id}", json={
+            "country": "India", "state": "Bihar", "city": "Bettiah",
+        })
+        self.assertEqual(moved.status_code, 200, moved.get_data(as_text=True))
+        provider = self.store.get("providers", provider_id)
+        self.assertEqual(
+            (provider["country"], provider["state"], provider["city"]),
+            ("India", "Bihar", "Bettiah"),
+        )
+        bad_move = self.client.patch(f"/api/providers/{provider_id}", json={
+            "country": "India", "state": "Washington", "city": "Bettiah",
+        })
+        self.assertEqual(bad_move.status_code, 400)
+
+        listing = self.client.get("/")
+        self.assertIn(b"Bettiah, Bihar, India", listing.data)
+
     def test_registered_healthcare_provider_is_discoverable_and_joinable_outside_default_location(self):
         response = self.client.post("/register", data={
             "name": "Sam Provider",
@@ -995,6 +1065,9 @@ class ApiTests(unittest.TestCase):
             "business_name": "Sample provider",
             "category": "Healthcare",
             "address": "44 Oak Road, Portland, OR",
+            "country": "USA",
+            "state": "Oregon",
+            "city": "Portland",
             "services": "Consultation, Follow-up",
         })
         self.assertEqual(response.status_code, 303)
@@ -1046,6 +1119,9 @@ class ApiTests(unittest.TestCase):
             "business_name": "Taylor's Salon",
             "category": "Salon",
             "address": "",
+            "country": "USA",
+            "state": "Washington",
+            "city": "Seattle",
             "services": "Cut, Color",
             "photo": (image_buffer, "salon.png", "image/png"),
         }
@@ -1138,6 +1214,9 @@ class ApiTests(unittest.TestCase):
             "business_name": "Taylor's Salon",
             "category": "Salon",
             "address": "123 Main Street, Seattle",
+            "country": "USA",
+            "state": "Washington",
+            "city": "Seattle",
             "services": "Cut, Color",
             "photo": (image_buffer, "salon.png", "image/png"),
         }, content_type="multipart/form-data")
