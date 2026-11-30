@@ -2533,182 +2533,240 @@ def create_app(test_config=None):
             delete_provider_photo(previous_photo_id)
         return jsonify(provider=provider)
 
+    PROVIDER_UPDATE_FIELDS = {
+        "status", "name", "category", "address", "country", "state", "city", "postalCode", "description", "services", "hours",
+        "serviceDuration", "serviceDurations", "contactEmail", "contactPhone",
+        "openTime", "closeTime", "operationDays", "timezone", "bufferMinutes", "carryForwardQueue", "staffCount",
+        "privateListing", "queueFrozen",
+    }
+
+    def apply_provider_updates(provider, body):
+        """Validate and apply provider profile/queue settings to the
+        record in place. Shared by the owner settings endpoint and the
+        admin provider-management endpoint. Raises ApiError on bad input."""
+        if "status" in body:
+            if not isinstance(body["status"], str) or body["status"] not in {"Open", "Paused"}:
+                raise ApiError(400, "Status must be Open or Paused.")
+            if body["status"] == "Open":
+                ensure_provider_approved(provider)
+            provider["status"] = body["status"]
+        for key, limit in (("name", 120), ("address", 200), ("hours", 100)):
+            if key in body:
+                if not isinstance(body[key], str) or not body[key].strip() or len(body[key].strip()) > limit:
+                    raise ApiError(400, f"{key} must contain 1 to {limit} characters.")
+                provider[key] = body[key].strip()
+        if {"country", "state", "city", "postalCode"} & set(body):
+            # Location is edited as a set: a supplied country must be a
+            # supported one, a supplied state must belong to the
+            # resulting country, and empty values clear the fields
+            # (listings created before these fields existed have none).
+            new_country = body.get("country", provider.get("country") or "")
+            new_state = body.get("state", provider.get("state") or "")
+            new_city = body.get("city", provider.get("city") or "")
+            new_postal = body.get("postalCode", provider.get("postalCode") or "")
+            if not isinstance(new_country, str) or not isinstance(new_state, str) or not isinstance(new_city, str) or not isinstance(new_postal, str):
+                raise ApiError(400, "Country, state, city, and ZIP / PIN code must be text.")
+            new_country, new_state, new_city, new_postal = new_country.strip(), new_state.strip(), new_city.strip(), new_postal.strip()
+            if new_country and new_country not in PROVIDER_LOCATIONS:
+                raise ApiError(400, "Choose a valid country.")
+            if new_state and (not new_country or new_state not in PROVIDER_LOCATIONS[new_country]):
+                raise ApiError(400, "Choose the state for the selected country.")
+            if len(new_city) > 100:
+                raise ApiError(400, "City must be no longer than 100 characters.")
+            if new_postal and not valid_postal_code(new_country, new_postal):
+                raise ApiError(400, "Enter the 6-digit PIN code for India or the 5-digit ZIP code for the USA.")
+            provider["country"] = new_country or None
+            provider["state"] = new_state or None
+            provider["city"] = new_city or None
+            provider["postalCode"] = new_postal or None
+        if "operationDays" in body:
+            days = body["operationDays"]
+            if not isinstance(days, list) or any(day not in WEEKDAY_CODES for day in days):
+                raise ApiError(400, "Days open must be a list of weekday codes (Mon to Sun).")
+            provider["operationDays"] = [day for day in WEEKDAY_CODES if day in days]
+        if "description" in body:
+            description = body["description"]
+            if not isinstance(description, str) or len(description.strip()) > 160:
+                raise ApiError(400, "Tagline must be no more than 160 characters.")
+            provider["description"] = description.strip()
+        if "category" in body:
+            if not isinstance(body["category"], str) or body["category"] not in PROVIDER_CATEGORIES:
+                raise ApiError(400, "Choose a valid business category.")
+            provider["category"] = body["category"]
+            provider["accent"], provider["icon"] = PROVIDER_CATEGORIES[body["category"]]
+        if "contactEmail" in body:
+            contact_email = body["contactEmail"]
+            if not isinstance(contact_email, str):
+                raise ApiError(400, "Business email must be a valid email address.")
+            contact_email = contact_email.strip()
+            if contact_email and not normalized_email(contact_email):
+                raise ApiError(400, "Business email must be a valid email address.")
+            provider["contactEmail"] = contact_email.casefold() or None
+        if "contactPhone" in body:
+            contact_phone = body["contactPhone"]
+            if not isinstance(contact_phone, str):
+                raise ApiError(400, "Business phone must be a valid international phone number.")
+            contact_phone = contact_phone.strip()
+            if contact_phone and not normalized_phone(contact_phone):
+                raise ApiError(400, "Business phone must be a valid international phone number.")
+            provider["contactPhone"] = normalized_phone(contact_phone) if contact_phone else None
+        if "services" in body:
+            services = body["services"]
+            if (
+                not isinstance(services, list)
+                or len(services) > 20
+                or any(not isinstance(service, str) for service in services)
+                or any(not service.strip() or len(service.strip()) > 60 for service in services)
+            ):
+                raise ApiError(400, "Services must be a list of up to 20 names.")
+            provider["services"] = [service.strip() for service in services]
+        if "serviceDuration" in body:
+            duration = body["serviceDuration"]
+            if not isinstance(duration, int) or isinstance(duration, bool) or not 1 <= duration <= 180:
+                raise ApiError(400, "Average service time must be between 1 and 180 minutes.")
+            provider["serviceDuration"] = duration
+            refresh_provider_metrics(provider)
+        if "serviceDurations" in body:
+            durations = body["serviceDurations"]
+            if not isinstance(durations, dict) or len(durations) > 20:
+                raise ApiError(400, "Service times must be an object mapping service names to minutes.")
+            cleaned = {}
+            for name, minutes in durations.items():
+                if (
+                    not isinstance(name, str)
+                    or not name.strip()
+                    or len(name.strip()) > 60
+                    or not isinstance(minutes, int)
+                    or isinstance(minutes, bool)
+                    or not 1 <= minutes <= 180
+                ):
+                    raise ApiError(400, "Each service time must be between 1 and 180 minutes.")
+                cleaned[name.strip()] = minutes
+            provider["serviceDurations"] = cleaned
+        for key in ("openTime", "closeTime"):
+            if key in body:
+                value = body[key]
+                if value is None or value == "":
+                    provider.pop(key, None)
+                elif parse_hhmm(value) is None:
+                    raise ApiError(400, "Opening and closing times must be in 24-hour HH:MM format.")
+                else:
+                    provider[key] = value.strip()
+        if ("openTime" in body or "closeTime" in body) or provider.get("openTime") or provider.get("closeTime"):
+            opening = parse_hhmm(provider.get("openTime"))
+            closing = parse_hhmm(provider.get("closeTime"))
+            if (opening is None) != (closing is None):
+                raise ApiError(400, "Set both opening and closing times, or clear both.")
+            if opening is not None and closing <= opening:
+                raise ApiError(400, "Closing time must be after opening time.")
+        if "timezone" in body:
+            if not isinstance(body["timezone"], str) or body["timezone"] not in PROVIDER_TIMEZONES:
+                raise ApiError(400, "Choose a valid timezone.")
+            provider["timezone"] = body["timezone"]
+        if "bufferMinutes" in body:
+            buffer_minutes = body["bufferMinutes"]
+            if not isinstance(buffer_minutes, int) or isinstance(buffer_minutes, bool) or not 0 <= buffer_minutes <= 240:
+                raise ApiError(400, "Buffer minutes must be between 0 and 240.")
+            provider["bufferMinutes"] = buffer_minutes
+        if "staffCount" in body:
+            staff_count = body["staffCount"]
+            if not isinstance(staff_count, int) or isinstance(staff_count, bool) or not 1 <= staff_count <= 20:
+                raise ApiError(400, "Staff count must be a whole number between 1 and 20.")
+            provider["staffCount"] = staff_count
+        if "carryForwardQueue" in body:
+            if not isinstance(body["carryForwardQueue"], bool):
+                raise ApiError(400, "Carry-forward must be true or false.")
+            provider["carryForwardQueue"] = body["carryForwardQueue"]
+        if "privateListing" in body:
+            if not isinstance(body["privateListing"], bool):
+                raise ApiError(400, "Private listing must be true or false.")
+            provider["privateListing"] = body["privateListing"]
+        if "queueFrozen" in body:
+            if not isinstance(body["queueFrozen"], bool):
+                raise ApiError(400, "Queue frozen must be true or false.")
+            provider["queueFrozen"] = body["queueFrozen"]
+            log.info("queue.freeze provider=%s frozen=%s", provider["id"], body["queueFrozen"])
+        if "services" in body or "serviceDuration" in body or "serviceDurations" in body:
+            # Keep per-service times in step with the final service list:
+            # drop times for services that no longer exist, and drop times
+            # that just repeat the average (the fallback covers those).
+            average = max(1, int(provider.get("serviceDuration", 15)))
+            kept = {
+                name: minutes
+                for name, minutes in provider_service_minutes(provider).items()
+                if name in (provider.get("services") or []) and minutes != average
+            }
+            if kept:
+                provider["serviceDurations"] = kept
+            else:
+                provider.pop("serviceDurations", None)
+            refresh_provider_metrics(provider)
+
     @app.patch("/api/providers/<provider_id>")
     def update_provider(provider_id):
         body = request.get_json(silent=True)
         if not isinstance(body, dict):
             raise ApiError(400, "Request body must be a JSON object.")
-        allowed = {
-            "status", "name", "category", "address", "country", "state", "city", "postalCode", "description", "services", "hours",
-            "serviceDuration", "serviceDurations", "contactEmail", "contactPhone",
-            "openTime", "closeTime", "operationDays", "timezone", "bufferMinutes", "carryForwardQueue", "staffCount",
-            "privateListing", "queueFrozen",
-        }
-        if not body or set(body) - allowed:
+        if not body or set(body) - PROVIDER_UPDATE_FIELDS:
             raise ApiError(400, "Only provider profile and queue settings can be changed.")
         with store.transaction():
             store.lock_providers([provider_id])
             _, provider = require_owned_provider(provider_id)
-            if "status" in body:
-                if not isinstance(body["status"], str) or body["status"] not in {"Open", "Paused"}:
-                    raise ApiError(400, "Status must be Open or Paused.")
-                if body["status"] == "Open":
-                    ensure_provider_approved(provider)
-                provider["status"] = body["status"]
-            for key, limit in (("name", 120), ("address", 200), ("hours", 100)):
-                if key in body:
-                    if not isinstance(body[key], str) or not body[key].strip() or len(body[key].strip()) > limit:
-                        raise ApiError(400, f"{key} must contain 1 to {limit} characters.")
-                    provider[key] = body[key].strip()
-            if {"country", "state", "city", "postalCode"} & set(body):
-                # Location is edited as a set: a supplied country must be a
-                # supported one, a supplied state must belong to the
-                # resulting country, and empty values clear the fields
-                # (listings created before these fields existed have none).
-                new_country = body.get("country", provider.get("country") or "")
-                new_state = body.get("state", provider.get("state") or "")
-                new_city = body.get("city", provider.get("city") or "")
-                new_postal = body.get("postalCode", provider.get("postalCode") or "")
-                if not isinstance(new_country, str) or not isinstance(new_state, str) or not isinstance(new_city, str) or not isinstance(new_postal, str):
-                    raise ApiError(400, "Country, state, city, and ZIP / PIN code must be text.")
-                new_country, new_state, new_city, new_postal = new_country.strip(), new_state.strip(), new_city.strip(), new_postal.strip()
-                if new_country and new_country not in PROVIDER_LOCATIONS:
-                    raise ApiError(400, "Choose a valid country.")
-                if new_state and (not new_country or new_state not in PROVIDER_LOCATIONS[new_country]):
-                    raise ApiError(400, "Choose the state for the selected country.")
-                if len(new_city) > 100:
-                    raise ApiError(400, "City must be no longer than 100 characters.")
-                if new_postal and not valid_postal_code(new_country, new_postal):
-                    raise ApiError(400, "Enter the 6-digit PIN code for India or the 5-digit ZIP code for the USA.")
-                provider["country"] = new_country or None
-                provider["state"] = new_state or None
-                provider["city"] = new_city or None
-                provider["postalCode"] = new_postal or None
-            if "operationDays" in body:
-                days = body["operationDays"]
-                if not isinstance(days, list) or any(day not in WEEKDAY_CODES for day in days):
-                    raise ApiError(400, "Days open must be a list of weekday codes (Mon to Sun).")
-                provider["operationDays"] = [day for day in WEEKDAY_CODES if day in days]
-            if "description" in body:
-                description = body["description"]
-                if not isinstance(description, str) or len(description.strip()) > 160:
-                    raise ApiError(400, "Tagline must be no more than 160 characters.")
-                provider["description"] = description.strip()
-            if "category" in body:
-                if not isinstance(body["category"], str) or body["category"] not in PROVIDER_CATEGORIES:
-                    raise ApiError(400, "Choose a valid business category.")
-                provider["category"] = body["category"]
-                provider["accent"], provider["icon"] = PROVIDER_CATEGORIES[body["category"]]
-            if "contactEmail" in body:
-                contact_email = body["contactEmail"]
-                if not isinstance(contact_email, str):
-                    raise ApiError(400, "Business email must be a valid email address.")
-                contact_email = contact_email.strip()
-                if contact_email and not normalized_email(contact_email):
-                    raise ApiError(400, "Business email must be a valid email address.")
-                provider["contactEmail"] = contact_email.casefold() or None
-            if "contactPhone" in body:
-                contact_phone = body["contactPhone"]
-                if not isinstance(contact_phone, str):
-                    raise ApiError(400, "Business phone must be a valid international phone number.")
-                contact_phone = contact_phone.strip()
-                if contact_phone and not normalized_phone(contact_phone):
-                    raise ApiError(400, "Business phone must be a valid international phone number.")
-                provider["contactPhone"] = normalized_phone(contact_phone) if contact_phone else None
-            if "services" in body:
-                services = body["services"]
-                if (
-                    not isinstance(services, list)
-                    or len(services) > 20
-                    or any(not isinstance(service, str) for service in services)
-                    or any(not service.strip() or len(service.strip()) > 60 for service in services)
-                ):
-                    raise ApiError(400, "Services must be a list of up to 20 names.")
-                provider["services"] = [service.strip() for service in services]
-            if "serviceDuration" in body:
-                duration = body["serviceDuration"]
-                if not isinstance(duration, int) or isinstance(duration, bool) or not 1 <= duration <= 180:
-                    raise ApiError(400, "Average service time must be between 1 and 180 minutes.")
-                provider["serviceDuration"] = duration
-                refresh_provider_metrics(provider)
-            if "serviceDurations" in body:
-                durations = body["serviceDurations"]
-                if not isinstance(durations, dict) or len(durations) > 20:
-                    raise ApiError(400, "Service times must be an object mapping service names to minutes.")
-                cleaned = {}
-                for name, minutes in durations.items():
-                    if (
-                        not isinstance(name, str)
-                        or not name.strip()
-                        or len(name.strip()) > 60
-                        or not isinstance(minutes, int)
-                        or isinstance(minutes, bool)
-                        or not 1 <= minutes <= 180
-                    ):
-                        raise ApiError(400, "Each service time must be between 1 and 180 minutes.")
-                    cleaned[name.strip()] = minutes
-                provider["serviceDurations"] = cleaned
-            for key in ("openTime", "closeTime"):
-                if key in body:
-                    value = body[key]
-                    if value is None or value == "":
-                        provider.pop(key, None)
-                    elif parse_hhmm(value) is None:
-                        raise ApiError(400, "Opening and closing times must be in 24-hour HH:MM format.")
-                    else:
-                        provider[key] = value.strip()
-            if ("openTime" in body or "closeTime" in body) or provider.get("openTime") or provider.get("closeTime"):
-                opening = parse_hhmm(provider.get("openTime"))
-                closing = parse_hhmm(provider.get("closeTime"))
-                if (opening is None) != (closing is None):
-                    raise ApiError(400, "Set both opening and closing times, or clear both.")
-                if opening is not None and closing <= opening:
-                    raise ApiError(400, "Closing time must be after opening time.")
-            if "timezone" in body:
-                if not isinstance(body["timezone"], str) or body["timezone"] not in PROVIDER_TIMEZONES:
-                    raise ApiError(400, "Choose a valid timezone.")
-                provider["timezone"] = body["timezone"]
-            if "bufferMinutes" in body:
-                buffer_minutes = body["bufferMinutes"]
-                if not isinstance(buffer_minutes, int) or isinstance(buffer_minutes, bool) or not 0 <= buffer_minutes <= 240:
-                    raise ApiError(400, "Buffer minutes must be between 0 and 240.")
-                provider["bufferMinutes"] = buffer_minutes
-            if "staffCount" in body:
-                staff_count = body["staffCount"]
-                if not isinstance(staff_count, int) or isinstance(staff_count, bool) or not 1 <= staff_count <= 20:
-                    raise ApiError(400, "Staff count must be a whole number between 1 and 20.")
-                provider["staffCount"] = staff_count
-            if "carryForwardQueue" in body:
-                if not isinstance(body["carryForwardQueue"], bool):
-                    raise ApiError(400, "Carry-forward must be true or false.")
-                provider["carryForwardQueue"] = body["carryForwardQueue"]
-            if "privateListing" in body:
-                if not isinstance(body["privateListing"], bool):
-                    raise ApiError(400, "Private listing must be true or false.")
-                provider["privateListing"] = body["privateListing"]
-            if "queueFrozen" in body:
-                if not isinstance(body["queueFrozen"], bool):
-                    raise ApiError(400, "Queue frozen must be true or false.")
-                provider["queueFrozen"] = body["queueFrozen"]
-                log.info("queue.freeze provider=%s frozen=%s", provider["id"], body["queueFrozen"])
-            if "services" in body or "serviceDuration" in body or "serviceDurations" in body:
-                # Keep per-service times in step with the final service list:
-                # drop times for services that no longer exist, and drop times
-                # that just repeat the average (the fallback covers those).
-                average = max(1, int(provider.get("serviceDuration", 15)))
-                kept = {
-                    name: minutes
-                    for name, minutes in provider_service_minutes(provider).items()
-                    if name in (provider.get("services") or []) and minutes != average
-                }
-                if kept:
-                    provider["serviceDurations"] = kept
-                else:
-                    provider.pop("serviceDurations", None)
-                refresh_provider_metrics(provider)
+            apply_provider_updates(provider, body)
             store.put("providers", str(provider["id"]), provider, provider)
             log.info("provider.update provider=%s fields=%s", provider["id"], ",".join(sorted(body)))
             return jsonify(providers=store.list("providers"))
+
+    @app.get("/api/admin/providers/<provider_id>")
+    def admin_provider_detail(provider_id):
+        require_admin()
+        provider = provider_with_contact(require_provider(provider_id))
+        return jsonify(provider=provider)
+
+    @app.patch("/api/admin/providers/<provider_id>")
+    def admin_update_provider(provider_id):
+        require_admin()
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict):
+            raise ApiError(400, "Request body must be a JSON object.")
+        if not body or set(body) - PROVIDER_UPDATE_FIELDS:
+            raise ApiError(400, "Only provider profile and queue settings can be changed.")
+        with store.transaction():
+            store.lock_providers([provider_id])
+            provider = require_provider(provider_id)
+            apply_provider_updates(provider, body)
+            store.put("providers", str(provider["id"]), provider, provider)
+            log.info("provider.admin_update provider=%s fields=%s", provider["id"], ",".join(sorted(body)))
+            return jsonify(provider=provider_with_contact(provider))
+
+    @app.get("/api/admin/providers/<provider_id>/queues")
+    def admin_provider_queues(provider_id):
+        require_admin()
+        provider = require_provider(provider_id)
+        queue_status = request.args.get("status", "all")
+        all_entries = [
+            entry for entry in store.list("queues")
+            if str(entry.get("providerId")) == str(provider_id)
+        ]
+        if queue_status == "active":
+            entries = active_provider_queues(provider_id)
+        elif queue_status == "completed":
+            entries = sorted(
+                (entry for entry in all_entries if entry.get("status") == "completed"),
+                key=lambda entry: entry.get("completedAt", ""), reverse=True,
+            )
+        elif queue_status == "dequeued":
+            entries = sorted(
+                (entry for entry in all_entries if entry.get("status") == "no_show"),
+                key=lambda entry: entry.get("removedAt", ""), reverse=True,
+            )
+        elif queue_status == "all":
+            entries = sorted(
+                all_entries, key=lambda entry: entry.get("createdAt", ""), reverse=True,
+            )[:200]
+        else:
+            raise ApiError(400, "Choose all, active, completed, or dequeued services.")
+        return jsonify(queues=provider_queue_view(provider, entries))
 
     @app.post("/api/providers/<provider_id>/close-day")
     def close_provider_day(provider_id):

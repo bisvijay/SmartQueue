@@ -387,6 +387,16 @@
     document.querySelector("#copy-provider-link")?.addEventListener("click", async () => {
       showShareNotice(await copyShareLink() ? "Link copied. Paste it anywhere to share it." : "Couldn't copy the link. Try the Share or WhatsApp button.");
     });
+    // Print a clean shop poster (business name + big QR code) that the
+    // provider can put up so customers scan and join the queue.
+    document.querySelector("#print-qr-poster")?.addEventListener("click", () => {
+      document.body.classList.add("printing-poster");
+      const clear = () => document.body.classList.remove("printing-poster");
+      window.addEventListener("afterprint", clear, { once: true });
+      window.setTimeout(clear, 1500);
+      window.print();
+    });
+
     document.querySelector("#share-provider-link")?.addEventListener("click", async () => {
       const link = shareLinkInput?.value || "";
       if (!link) return;
@@ -1121,6 +1131,271 @@
       });
       loadAdminReport("day");
     }
+    // Admin provider management: see and adjust every provider setting,
+    // and see who joined the queue and who was served.
+    function manageAppendText(parent, tag, text) {
+      const element = document.createElement(tag);
+      element.textContent = text;
+      parent.append(element);
+      return element;
+    }
+    const manageLocations = JSON.parse(adminDashboard.querySelector("#provider-locations-data")?.textContent || "{}");
+    const manageTimezones = JSON.parse(adminDashboard.querySelector("#provider-timezones-data")?.textContent || "{}");
+    const manageCategories = JSON.parse(adminDashboard.querySelector("#provider-categories-data")?.textContent || "[]");
+    const MANAGE_WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+    const VISIT_STATUS_LABELS = { waiting: "Waiting", serving: "Serving now", completed: "Completed", no_show: "Dequeued" };
+    function manageField(labelText, input) {
+      const label = document.createElement("label");
+      label.append(document.createTextNode(labelText), input);
+      return label;
+    }
+    function manageInput(type, value) {
+      const input = document.createElement("input");
+      input.type = type;
+      input.value = value ?? "";
+      return input;
+    }
+    function manageSelect(pairs, value) {
+      const select = document.createElement("select");
+      for (const [optionValue, text] of pairs) {
+        const option = document.createElement("option");
+        option.value = optionValue;
+        option.textContent = text;
+        select.append(option);
+      }
+      select.value = value ?? "";
+      return select;
+    }
+    function formatVisitTime(iso) {
+      if (!iso) return "";
+      const date = new Date(iso);
+      return Number.isNaN(date.getTime()) ? "" : date.toLocaleString([], { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+    }
+    async function loadAdminVisits(panel, providerId, status) {
+      const list = panel.querySelector("[data-admin-visits-list]");
+      list.innerHTML = "";
+      manageAppendText(list, "p", "Loading…");
+      try {
+        const data = await api(`/api/admin/providers/${encodeURIComponent(providerId)}/queues?status=${status}`);
+        list.innerHTML = "";
+        if (!data.queues.length) {
+          manageAppendText(list, "p", "No visits in this view yet.");
+          return;
+        }
+        for (const entry of data.queues) {
+          const row = document.createElement("div");
+          row.className = "admin-visit-row";
+          const name = document.createElement("strong");
+          name.textContent = entry.customerName || "Customer";
+          const service = document.createElement("span");
+          service.textContent = entry.customerService || entry.service || "";
+          const state = document.createElement("span");
+          state.className = "visit-status";
+          state.textContent = VISIT_STATUS_LABELS[entry.status] || entry.status;
+          row.append(name, service, state);
+          const contact = [entry.customerEmail, entry.customerPhone].filter(Boolean).join(" · ");
+          if (contact) {
+            const contactSpan = document.createElement("span");
+            contactSpan.textContent = contact;
+            row.append(contactSpan);
+          }
+          const when = document.createElement("span");
+          when.textContent = entry.status === "completed" && entry.completedAt
+            ? `Joined ${formatVisitTime(entry.createdAt)} · Done ${formatVisitTime(entry.completedAt)}`
+            : entry.status === "no_show" && entry.removedAt
+              ? `Joined ${formatVisitTime(entry.createdAt)} · Removed ${formatVisitTime(entry.removedAt)}`
+              : `Joined ${formatVisitTime(entry.createdAt)}`;
+          row.append(when);
+          list.append(row);
+        }
+      } catch (error) {
+        showError(error.message);
+      }
+    }
+    function buildAdminManagePanel(panel, provider) {
+      const providerId = String(provider.id);
+      manageAppendText(panel, "h3", "Provider settings");
+      const form = document.createElement("form");
+      form.className = "admin-manage-form";
+      const fields = {};
+      fields.name = manageInput("text", provider.name);
+      fields.category = manageSelect(manageCategories.map((category) => [category, category]), provider.category);
+      fields.address = manageInput("text", provider.address);
+      fields.country = manageSelect([["", "Choose a country"], ...Object.keys(manageLocations).map((country) => [country, country])], provider.country || "");
+      fields.state = document.createElement("select");
+      const fillStates = (selected) => {
+        const states = manageLocations[fields.country.value] || [];
+        fields.state.innerHTML = "";
+        const placeholder = document.createElement("option");
+        placeholder.value = "";
+        placeholder.textContent = fields.country.value ? "Choose a state" : "Choose a country first";
+        fields.state.append(placeholder);
+        for (const stateName of states) {
+          const option = document.createElement("option");
+          option.value = stateName;
+          option.textContent = stateName;
+          fields.state.append(option);
+        }
+        fields.state.value = states.includes(selected) ? selected : "";
+        fields.state.disabled = !fields.country.value;
+      };
+      fields.country.addEventListener("change", () => fillStates(""));
+      fillStates(provider.state || "");
+      fields.city = manageInput("text", provider.city || "");
+      fields.postalCode = manageInput("text", provider.postalCode || "");
+      fields.description = manageInput("text", provider.description || "");
+      fields.contactEmail = manageInput("email", provider.contactEmail || "");
+      fields.contactPhone = manageInput("tel", provider.contactPhone || "");
+      fields.services = manageInput("text", (provider.services || []).join(", "));
+      fields.serviceDuration = manageInput("number", provider.serviceDuration ?? 15);
+      fields.staffCount = manageInput("number", provider.staffCount ?? 1);
+      fields.openTime = manageInput("time", provider.openTime || "");
+      fields.closeTime = manageInput("time", provider.closeTime || "");
+      fields.timezone = manageSelect(Object.entries(manageTimezones), provider.timezone || "Asia/Kolkata");
+      fields.bufferMinutes = manageInput("number", provider.bufferMinutes ?? 60);
+      fields.status = manageSelect([["Open", "Open"], ["Paused", "Paused"]], provider.status || "Open");
+      form.append(
+        manageField("Business name", fields.name),
+        manageField("Category", fields.category),
+        manageField("Address", fields.address),
+        manageField("Country", fields.country),
+        manageField("State", fields.state),
+        manageField("City", fields.city),
+        manageField("ZIP / PIN code", fields.postalCode),
+        manageField("Tagline", fields.description),
+        manageField("Business contact email", fields.contactEmail),
+        manageField("Business contact phone", fields.contactPhone),
+        manageField("Services (comma separated)", fields.services),
+        manageField("Average service time (minutes)", fields.serviceDuration),
+        manageField("Staff serving at the same time", fields.staffCount),
+        manageField("Opening time", fields.openTime),
+        manageField("Closing time", fields.closeTime),
+        manageField("Timezone", fields.timezone),
+        manageField("Daily buffer (minutes)", fields.bufferMinutes),
+        manageField("Queue status", fields.status),
+      );
+      const daysWrap = document.createElement("div");
+      daysWrap.className = "admin-manage-days";
+      const dayBoxes = {};
+      for (const day of MANAGE_WEEKDAYS) {
+        const label = document.createElement("label");
+        label.className = "day-option";
+        const box = document.createElement("input");
+        box.type = "checkbox";
+        box.checked = (provider.operationDays || []).includes(day);
+        dayBoxes[day] = box;
+        label.append(box, document.createTextNode(day));
+        daysWrap.append(label);
+      }
+      const daysField = document.createElement("label");
+      daysField.append(document.createTextNode("Days open"), daysWrap);
+      form.append(daysField);
+      const checkField = (text, checked) => {
+        const label = document.createElement("label");
+        label.className = "checkbox-label";
+        const box = document.createElement("input");
+        box.type = "checkbox";
+        box.checked = Boolean(checked);
+        label.append(box, document.createTextNode(text));
+        return { label, box };
+      };
+      const carry = checkField("Carry yesterday’s waiting customers into the next day", provider.carryForwardQueue);
+      const priv = checkField("Keep listing private", provider.privateListing);
+      const frozen = checkField("Freeze queue (no new joins)", provider.queueFrozen);
+      form.append(carry.label, priv.label, frozen.label);
+      panel.append(form);
+      const saveRow = document.createElement("div");
+      saveRow.className = "provider-share-actions";
+      const saveButton = document.createElement("button");
+      saveButton.type = "button";
+      saveButton.className = "button button-dark";
+      saveButton.textContent = "Save settings";
+      const notice = document.createElement("p");
+      notice.className = "admin-manage-notice";
+      notice.hidden = true;
+      saveRow.append(saveButton);
+      panel.append(saveRow, notice);
+      saveButton.addEventListener("click", async () => {
+        saveButton.disabled = true;
+        try {
+          await api(`/api/admin/providers/${encodeURIComponent(providerId)}`, {
+            method: "PATCH",
+            body: JSON.stringify({
+              name: fields.name.value,
+              category: fields.category.value,
+              address: fields.address.value,
+              country: fields.country.value,
+              state: fields.state.value,
+              city: fields.city.value,
+              postalCode: fields.postalCode.value,
+              description: fields.description.value,
+              contactEmail: fields.contactEmail.value,
+              contactPhone: fields.contactPhone.value,
+              services: fields.services.value.split(",").map((service) => service.trim()).filter(Boolean),
+              serviceDuration: Number(fields.serviceDuration.value),
+              staffCount: Number(fields.staffCount.value),
+              openTime: fields.openTime.value || "",
+              closeTime: fields.closeTime.value || "",
+              timezone: fields.timezone.value,
+              bufferMinutes: Number(fields.bufferMinutes.value),
+              status: fields.status.value,
+              operationDays: MANAGE_WEEKDAYS.filter((day) => dayBoxes[day].checked),
+              carryForwardQueue: carry.box.checked,
+              privateListing: priv.box.checked,
+              queueFrozen: frozen.box.checked,
+            }),
+          });
+          notice.textContent = "Settings saved.";
+          notice.hidden = false;
+        } catch (error) {
+          showError(error.message);
+        } finally {
+          saveButton.disabled = false;
+        }
+      });
+
+      manageAppendText(panel, "h3", "Queue & visits");
+      const filters = document.createElement("div");
+      filters.className = "admin-visits-filters";
+      const filterButtons = [];
+      for (const [status, label] of [["all", "All"], ["active", "In queue"], ["completed", "Completed"], ["dequeued", "Dequeued"]]) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "queue-filter" + (status === "all" ? " is-selected" : "");
+        button.textContent = label;
+        button.addEventListener("click", () => {
+          filterButtons.forEach((item) => item.classList.toggle("is-selected", item === button));
+          loadAdminVisits(panel, providerId, status);
+        });
+        filterButtons.push(button);
+        filters.append(button);
+      }
+      const list = document.createElement("div");
+      list.className = "admin-visits-list";
+      list.dataset.adminVisitsList = "";
+      panel.append(filters, list);
+    }
+    adminDashboard.querySelectorAll("[data-admin-manage]").forEach((button) => {
+      button.addEventListener("click", async () => {
+        const row = button.closest("[data-admin-provider-id]");
+        const panel = row.querySelector("[data-admin-manage-panel]");
+        const opening = panel.hidden;
+        panel.hidden = !opening;
+        button.setAttribute("aria-expanded", String(opening));
+        button.textContent = opening ? "Close" : "Manage";
+        if (!opening || panel.dataset.loaded) return;
+        panel.dataset.loaded = "true";
+        manageAppendText(panel, "p", "Loading…");
+        try {
+          const data = await api(`/api/admin/providers/${encodeURIComponent(row.dataset.adminProviderId)}`);
+          panel.innerHTML = "";
+          buildAdminManagePanel(panel, data.provider);
+          loadAdminVisits(panel, row.dataset.adminProviderId, "all");
+        } catch (error) {
+          showError(error.message);
+        }
+      });
+    });
     adminDashboard.addEventListener("click", async (event) => {
       const approvalButton = event.target.closest(".admin-approval-action");
       if (approvalButton) {

@@ -285,6 +285,17 @@ h1, h2, h3, p { margin-top: 0; }
 .provider-share-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .provider-share-actions .button { flex: 1 1 auto; justify-content: center; text-decoration: none; }
 .presentation-expanded .provider-share { display: none; }
+.provider-print-button { margin-top: 10px; width: 100%; justify-content: center; }
+.qr-poster { display: none; }
+@media print {
+  body.printing-poster * { visibility: hidden; }
+  body.printing-poster .qr-poster { visibility: visible; display: flex; position: fixed; inset: 0; flex-direction: column; align-items: center; justify-content: center; gap: 18px; text-align: center; padding: 40px; background: #fff; }
+  body.printing-poster .qr-poster * { visibility: visible; }
+  .qr-poster img { width: 320px; height: 320px; }
+  .qr-poster h2 { font-size: 34px; margin: 0; }
+  .qr-poster p { font-size: 18px; margin: 0; }
+  .qr-poster small { font-size: 13px; color: #555; }
+}
 .walk-in-card { grid-column: 2; }
 .walk-in-card .provider-settings-form { gap: 9px; }
 .presentation-expanded { width: min(1600px, calc(100% - 32px)); padding-top: 16px; }
@@ -454,6 +465,21 @@ h1, h2, h3, p { margin-top: 0; }
 .admin-approval-actions textarea { width: 100%; padding: 8px; border: 1px solid #e5e8e2; border-radius: 5px; font: inherit; resize: vertical; }
 .admin-approval-actions > div { display: flex; flex-wrap: wrap; gap: 8px; }
 .admin-approval-actions .button { min-height: 34px; padding: 0 12px; }
+.admin-manage-panel { grid-column: 1 / -1; border-top: 1px dashed #e5e8e2; padding-top: 14px; }
+.admin-manage-panel h3 { margin: 14px 0 8px; font-size: 12px; }
+.admin-manage-panel h3:first-child { margin-top: 0; }
+.admin-manage-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; }
+.admin-manage-form label { display: grid; gap: 5px; color: #667166; font-size: 9px; }
+.admin-manage-form input, .admin-manage-form select { width: 100%; padding: 8px; border: 1px solid #e5e8e2; border-radius: 5px; font: inherit; }
+.admin-manage-form .checkbox-label { display: flex; gap: 6px; align-items: flex-start; font-size: 10px; }
+.admin-manage-form .checkbox-label input { width: auto; }
+.admin-manage-days { display: flex; flex-wrap: wrap; gap: 6px; }
+.admin-visits-filters { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.admin-visits-list { display: grid; gap: 6px; }
+.admin-visit-row { display: flex; flex-wrap: wrap; gap: 4px 14px; padding: 8px 10px; border: 1px solid #eff0ed; border-radius: 6px; font-size: 10px; }
+.admin-visit-row strong { font-size: 11px; }
+.admin-visit-row .visit-status { font-weight: 700; }
+.admin-manage-notice { color: #3c5a34; font-size: 10px; }
 .rejected { background: #fff0ef; color: #854848; }
 .approval-note { color: #854848 !important; }
 .admin-provider-icon.lavender { background: #e8e1ee; color: #6f617e; }

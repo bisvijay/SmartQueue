@@ -371,6 +371,14 @@
               </div>
               <p class="inline-notice" id="provider-share-notice" role="status" hidden></p>
             </div>
+            <button class="button button-outline provider-print-button" id="print-qr-poster" type="button">Print QR poster</button>
+            <div class="qr-poster" aria-hidden="true">
+              <h2 data-i18n-name>{{ provider.name }}</h2>
+              <img src="{{ url_for('provider_qr', provider_id=provider.id) }}" alt="" />
+              <p>Scan to join the queue</p>
+              <p>कतार में शामिल होने के लिए स्कैन करें</p>
+              <small>YouAreNext · youarenext.in</small>
+            </div>
             {% else %}
             <div class="dashboard-card-heading"><div><p class="eyebrow">CUSTOMER ENTRY</p><h2>Join the queue</h2></div></div>
             <p>Your listing QR code will be available after approval.</p>
@@ -501,6 +509,9 @@
           <button class="queue-filter" type="button" role="tab" aria-selected="false" data-admin-tab="reports">Reports</button>
         </div>
         <section class="dashboard-card admin-provider-list" data-admin-panel="approvals">
+          <script type="application/json" id="provider-locations-data">{{ provider_locations|tojson }}</script>
+          <script type="application/json" id="provider-timezones-data">{{ provider_timezones|tojson }}</script>
+          <script type="application/json" id="provider-categories-data">{{ provider_categories|list|tojson }}</script>
           <div class="dashboard-card-heading"><div><p class="eyebrow">MODERATION QUEUE</p><h2>Provider listings</h2></div></div>
           {% if admin_providers %}
           {% for provider in admin_providers %}
@@ -518,9 +529,11 @@
               <div>
                 <button class="button button-dark admin-approval-action" type="button" data-action="approve" {% if provider.approvalStatus == 'approved' %}disabled{% endif %}>Approve</button>
                 <button class="button button-outline admin-approval-action" type="button" data-action="reject" {% if provider.approvalStatus == 'rejected' %}disabled{% endif %}>Reject</button>
+                <button class="button button-outline" type="button" data-admin-manage aria-expanded="false">Manage</button>
               </div>
               <label class="ads-permission-toggle"><input type="checkbox" data-ads-permission {% if provider.adsEnabled != false %}checked{% endif %} /> Allow Advertisements</label>
             </div>
+            <div class="admin-manage-panel" data-admin-manage-panel hidden></div>
           </article>
           {% endfor %}
           {% else %}

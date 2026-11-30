@@ -1108,6 +1108,52 @@ class ApiTests(unittest.TestCase):
         bad_days = self.client.patch(f"/api/providers/{provider_id}", json={"operationDays": ["Funday"]})
         self.assertEqual(bad_days.status_code, 400)
 
+    def test_admin_can_view_edit_provider_settings_and_see_visits(self):
+        owner = self.create_account("provider", "managed@example.com")
+        provider_id = str(owner["providerId"])
+        customer = self.create_account("customer", "managed-customer@example.com")
+        self.relogin("managed-customer@example.com")
+        joined = self.client.post("/api/queues", json={"providerId": int(provider_id)})
+        self.assertEqual(joined.status_code, 201, joined.get_data(as_text=True))
+
+        # Non-admins are locked out of every management endpoint.
+        self.assertEqual(self.client.get(f"/api/admin/providers/{provider_id}").status_code, 403)
+        self.assertEqual(self.client.patch(f"/api/admin/providers/{provider_id}", json={"name": "Nope"}).status_code, 403)
+        self.assertEqual(self.client.get(f"/api/admin/providers/{provider_id}/queues").status_code, 403)
+
+        self.login_admin()
+        detail = self.client.get(f"/api/admin/providers/{provider_id}")
+        self.assertEqual(detail.status_code, 200)
+        self.assertEqual(detail.json["provider"]["name"], "Jamie's Service")
+        self.assertEqual(detail.json["provider"]["postalCode"], "98008")
+
+        edited = self.client.patch(f"/api/admin/providers/{provider_id}", json={
+            "city": "Tacoma", "postalCode": "98402", "staffCount": 3,
+            "operationDays": ["Mon", "Tue", "Wed", "Thu", "Fri"],
+        })
+        self.assertEqual(edited.status_code, 200, edited.get_data(as_text=True))
+        provider = self.store.get("providers", provider_id)
+        self.assertEqual((provider["city"], provider["postalCode"], provider["staffCount"]), ("Tacoma", "98402", 3))
+        self.assertEqual(provider["operationDays"], ["Mon", "Tue", "Wed", "Thu", "Fri"])
+
+        bad = self.client.patch(f"/api/admin/providers/{provider_id}", json={"postalCode": "123"})
+        self.assertEqual(bad.status_code, 400)
+
+        visits = self.client.get(f"/api/admin/providers/{provider_id}/queues?status=all")
+        self.assertEqual(visits.status_code, 200)
+        self.assertEqual(len(visits.json["queues"]), 1)
+        self.assertEqual(visits.json["queues"][0]["customerName"], "Jamie Rivera")
+        self.assertEqual(visits.json["queues"][0]["status"], "waiting")
+        active = self.client.get(f"/api/admin/providers/{provider_id}/queues?status=active")
+        self.assertEqual(len(active.json["queues"]), 1)
+        completed = self.client.get(f"/api/admin/providers/{provider_id}/queues?status=completed")
+        self.assertEqual(completed.json["queues"], [])
+
+        admin_page = self.client.get("/?view=admin")
+        self.assertIn(b"data-admin-manage", admin_page.data)
+        self.assertIn(b"data-admin-manage-panel", admin_page.data)
+        self.assertIn(b"provider-locations-data", admin_page.data)
+
     def test_provider_dashboard_has_copy_and_share_queue_link(self):
         owner = self.create_account("provider", "share-link@example.com")
         provider_id = str(owner["providerId"])
@@ -1123,7 +1169,11 @@ class ApiTests(unittest.TestCase):
         script = self.client.get("/static/app.js")
         self.assertIn(b"navigator.share", script.data)
         self.assertIn(b"copy-provider-link", script.data)
+        self.assertIn(b"print-qr-poster", script.data)
         script.close()
+        self.assertIn(b'id="print-qr-poster"', dashboard.data)
+        self.assertIn(b'class="qr-poster"', dashboard.data)
+        self.assertIn("कतार में शामिल होने के लिए स्कैन करें".encode(), dashboard.data)
 
     def test_registered_healthcare_provider_is_discoverable_and_joinable_outside_default_location(self):
         response = self.client.post("/register", data={
