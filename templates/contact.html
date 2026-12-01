@@ -35,7 +35,45 @@
         <p class="content-intro">Questions about a queue, your account, or listing your business on YouAreNext? We read every message and reply as quickly as we can.</p>
         <section class="content-card">
           <h2>Write to us</h2>
-          <p>Email us at <a href="mailto:info@youarenext.in">info@youarenext.in</a>. For help with a booking or an account, please include the email address or phone number you used to join the queue, and the name of the business — it helps us find your place in line faster.</p>
+          <p>Email us at <a href="mailto:info@youarenext.in">info@youarenext.in</a>, or call us at <a href="tel:+919971112174">+91 99711 12174</a>. For help with a booking or an account, please include the email address or phone number you used to join the queue, and the name of the business — it helps us find your place in line faster.</p>
+        </section>
+        <section class="content-card">
+          <h2>Send us a message</h2>
+          {% if sent %}
+          <div class="registration-success" role="status">
+            <div><strong>Message sent</strong><span>Thank you — we have your message and will reply as quickly as we can.</span></div>
+          </div>
+          {% else %}
+          {% if errors.get('form') %}<p class="field-error">{{ errors.form }}</p>{% endif %}
+          <form class="registration-form inquiry-form" action="{{ url_for('contact') }}" method="post" novalidate>
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+            <div class="registration-field">
+              <label for="inquiry-name">Your name</label>
+              <input id="inquiry-name" name="name" type="text" maxlength="80" autocomplete="name" required value="{{ form.get('name', '') }}" />
+              {% if errors.get('name') %}<small class="field-error">{{ errors.name }}</small>{% endif %}
+            </div>
+            <div class="registration-field">
+              <label for="inquiry-email">Email address <span>Enter an email, a phone, or both</span></label>
+              <input id="inquiry-email" name="email" type="email" maxlength="254" autocomplete="email" value="{{ form.get('email', '') }}" />
+              {% if errors.get('email') %}<small class="field-error">{{ errors.email }}</small>{% endif %}
+            </div>
+            <div class="registration-field">
+              <label for="inquiry-phone">Phone number <span>Indian numbers default to +91; use +country code otherwise</span></label>
+              <input id="inquiry-phone" name="phone" type="tel" maxlength="24" autocomplete="tel" placeholder="98765 43210" value="{{ form.get('phone', '') }}" />
+              {% if errors.get('phone') %}<small class="field-error">{{ errors.phone }}</small>{% endif %}
+              {% if errors.get('contact') %}<small class="field-error">{{ errors.contact }}</small>{% endif %}
+            </div>
+            <div class="registration-field">
+              <label for="inquiry-message">Message</label>
+              <textarea id="inquiry-message" name="message" rows="5" maxlength="2000" required>{{ form.get('message', '') }}</textarea>
+              {% if errors.get('message') %}<small class="field-error">{{ errors.message }}</small>{% endif %}
+            </div>
+            <div class="inquiry-honeypot" aria-hidden="true">
+              <label>Website <input name="website" type="text" tabindex="-1" autocomplete="off" /></label>
+            </div>
+            <button class="button button-dark registration-submit" type="submit">Send message</button>
+          </form>
+          {% endif %}
         </section>
         <section class="content-card">
           <h2>Visit us</h2>

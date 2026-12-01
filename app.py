@@ -1574,9 +1574,100 @@ def create_app(test_config=None):
     def how_to_use():
         return render_template("how_to_use.html")
 
-    @app.get("/contact")
+    def all_contact_inquiries():
+        # Defensive like customer reviews: before migration 008 runs, the
+        # table does not exist — treat that as "no inquiries yet" instead
+        # of breaking the admin page.
+        try:
+            return store.list("contact_inquiries")
+        except Exception:
+            log.warning("contact_inquiries unavailable; returning none")
+            return []
+
+    @app.route("/contact", methods=["GET", "POST"])
     def contact():
-        return render_template("contact.html")
+        if request.method == "GET":
+            return render_template("contact.html", form={}, errors={}, sent=False)
+        form = {
+            "name": request.form.get("name", "").strip(),
+            "email": request.form.get("email", "").strip(),
+            "phone": request.form.get("phone", "").strip(),
+            "message": request.form.get("message", "").strip(),
+        }
+        if request.form.get("website", "").strip():
+            # Honeypot: real visitors never see or fill this field, so a
+            # value here means a bot. Pretend success and store nothing.
+            return render_template("contact.html", form={}, errors={}, sent=True)
+        errors = {}
+        if not 2 <= len(form["name"]) <= 80:
+            errors["name"] = "Enter your name."
+        email = normalized_email(form["email"]) if form["email"] else None
+        if form["email"] and not email:
+            errors["email"] = "Enter a valid email address."
+        phone = normalized_phone(form["phone"]) if form["phone"] else None
+        if form["phone"] and not phone:
+            errors["phone"] = "Enter a valid phone number."
+        if not email and not phone and "email" not in errors and "phone" not in errors:
+            errors["contact"] = "Enter an email address, a phone number, or both — so we can reply."
+        if not 5 <= len(form["message"]) <= 2000:
+            errors["message"] = "Write a message of at least 5 characters."
+        if errors:
+            return render_template("contact.html", form=form, errors=errors, sent=False), 400
+        inquiry = {
+            "id": str(uuid.uuid4()),
+            "name": form["name"],
+            "email": email,
+            "phone": phone,
+            "message": form["message"],
+            "createdAt": datetime.now(timezone.utc).isoformat(),
+        }
+        try:
+            store.create("contact_inquiries", inquiry["id"], inquiry, inquiry)
+        except Exception:
+            log.warning("contact inquiry could not be stored", exc_info=True)
+            return render_template(
+                "contact.html",
+                form=form,
+                errors={"form": "We could not send your message just now. Please email us at info@youarenext.in instead."},
+                sent=False,
+            ), 503
+        log.info("contact.inquiry id=%s", inquiry["id"])
+        return render_template("contact.html", form={}, errors={}, sent=True)
+
+    @app.get("/api/admin/contact-inquiries")
+    def admin_contact_inquiries():
+        require_admin()
+        inquiries = sorted(
+            all_contact_inquiries(),
+            key=lambda item: item.get("createdAt") or "",
+            reverse=True,
+        )[:100]
+        return jsonify(inquiries=[
+            {
+                "id": str(item["id"]),
+                "name": item.get("name") or "",
+                "email": item.get("email"),
+                "phone": item.get("phone"),
+                "message": item.get("message") or "",
+                "createdAt": item.get("createdAt"),
+            }
+            for item in inquiries
+        ])
+
+    @app.delete("/api/admin/contact-inquiries/<inquiry_id>")
+    def admin_contact_inquiry_delete(inquiry_id):
+        require_admin()
+        if not CLIENT_ID.fullmatch(inquiry_id or ""):
+            raise ApiError(404, "Inquiry not found.")
+        try:
+            inquiry = store.get("contact_inquiries", inquiry_id)
+        except Exception:
+            inquiry = None
+        if inquiry is None:
+            raise ApiError(404, "Inquiry not found.")
+        store.delete("contact_inquiries", inquiry["id"])
+        log.info("contact.inquiry.delete id=%s", inquiry["id"])
+        return jsonify(ok=True)
 
     @app.get("/privacy-terms")
     def privacy_terms():

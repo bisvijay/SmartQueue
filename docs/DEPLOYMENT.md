@@ -11,8 +11,8 @@ Mumbai project and a Render region near it.
 | Artifact | Where | What it holds |
 | --- | --- | --- |
 | This runbook | `docs/DEPLOYMENT.md` | Settings, env vars, DNS, deploy steps, checks, fixes |
-| Complete database schema (ONE file) | `docs/full-database-schema.sql` | Baseline + migrations 001–007 in order — run once on an empty database |
-| Individual migrations | `migrations/001`–`007` | The same SQL, one feature per file |
+| Complete database schema (ONE file) | `docs/full-database-schema.sql` | Baseline + migrations 001–008 in order — run once on an empty database |
+| Individual migrations | `migrations/001`–`008` | The same SQL, one feature per file |
 | Migration script | `scripts/prepare_postgres.py` | Applies `migrations/*.sql` to an existing database (safe to re-run); optional `--import-json` |
 | Supabase root certificate | Render secret file `supabase-root.crt` | Public root CA (not a secret); also kept locally at `C:\Users\bisvi\supabase-root.crt` |
 | Supabase migration history | `docs/SUPABASE_MIGRATION_HANDOFF.md` | How the Nov 2026 JSON → Postgres migration was done |
@@ -29,6 +29,7 @@ Mumbai project and a Render region near it.
 | `005_advertisements.sql` | `advertisements`, `ad_media`, `ad_events` tables | Applied | **Pending** |
 | `006_customer_reviews.sql` | `customer_reviews` table | **Pending — run in SQL Editor** | **Pending** |
 | `007_enable_rls.sql` | Enables Row-Level Security (no policies) on all app tables — closes the Supabase `rls_disabled_in_public` exposure; the app connects as table owner and bypasses RLS | **Pending — run in SQL Editor** | **Pending** |
+| `008_contact_inquiries.sql` | `contact_inquiries` table for messages sent from the /contact form (RLS enabled in the same file) | **Pending — run in SQL Editor** | **Pending** |
 
 ### Custom domain (youarenext.in, registrar: Hostinger)
 
@@ -89,7 +90,7 @@ local `supabase-root.crt`:
 python scripts\prepare_postgres.py
 ```
 
-This applies every file in `migrations/` in order (001–007; see the
+This applies every file in `migrations/` in order (001–008; see the
 migration table above for what each does and where it is applied). The
 migrations are safe to re-run. Skipping this step is what causes "We
 couldn't add you to this queue" when a customer joins a second queue —

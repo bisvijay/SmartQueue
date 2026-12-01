@@ -1131,6 +1131,71 @@
       });
       loadAdminReport("day");
     }
+    const adminInquiries = adminDashboard.querySelector("[data-admin-inquiries]");
+    if (adminInquiries) {
+      const inquiriesList = adminInquiries.querySelector("#admin-inquiries-list");
+      const inquiriesEmpty = adminInquiries.querySelector("#admin-inquiries-empty");
+      const inquiriesNotice = adminInquiries.querySelector("#admin-inquiries-notice");
+      const inquiriesRefresh = adminInquiries.querySelector("#admin-inquiries-refresh");
+      function inquiryText(parent, tag, text) {
+        const element = document.createElement(tag);
+        element.textContent = text;
+        parent.append(element);
+        return element;
+      }
+      function inquiryNotice(message, isError) {
+        inquiriesNotice.hidden = !message;
+        inquiriesNotice.textContent = message || "";
+        inquiriesNotice.classList.toggle("error", Boolean(isError));
+      }
+      async function loadAdminInquiries() {
+        try {
+          const response = await api("/api/admin/contact-inquiries");
+          const inquiries = response.inquiries || [];
+          inquiriesList.replaceChildren();
+          inquiriesEmpty.hidden = inquiries.length !== 0;
+          for (const inquiry of inquiries) {
+            const row = document.createElement("article");
+            row.className = "admin-inquiry-row";
+            const head = document.createElement("div");
+            head.className = "admin-inquiry-head";
+            const name = inquiryText(head, "strong", inquiry.name || "Visitor");
+            name.setAttribute("data-i18n-name", "");
+            const when = new Date(inquiry.createdAt);
+            inquiryText(head, "small", Number.isNaN(when.getTime()) ? "" : when.toLocaleString());
+            row.append(head);
+            const contactBits = [];
+            if (inquiry.email) contactBits.push(inquiry.email);
+            if (inquiry.phone) contactBits.push(inquiry.phone);
+            if (contactBits.length) inquiryText(row, "p", contactBits.join(" · ")).className = "admin-inquiry-contact";
+            inquiryText(row, "p", inquiry.message || "").className = "admin-inquiry-message";
+            const remove = document.createElement("button");
+            remove.type = "button";
+            remove.className = "button button-outline";
+            remove.textContent = "Delete";
+            remove.addEventListener("click", async () => {
+              remove.disabled = true;
+              try {
+                await api(`/api/admin/contact-inquiries/${inquiry.id}`, { method: "DELETE" });
+                inquiryNotice("Inquiry deleted.", false);
+                await loadAdminInquiries();
+              } catch (error) {
+                inquiryNotice(error.message, true);
+                remove.disabled = false;
+              }
+            });
+            row.append(remove);
+            inquiriesList.append(row);
+          }
+        } catch (error) {
+          inquiryNotice(error.message, true);
+        }
+      }
+      inquiriesRefresh.addEventListener("click", loadAdminInquiries);
+      const inquiriesTab = adminTabs.find((tab) => tab.dataset.adminTab === "inquiries");
+      if (inquiriesTab) inquiriesTab.addEventListener("click", loadAdminInquiries);
+      loadAdminInquiries();
+    }
     // Admin provider management: see and adjust every provider setting,
     // and see who joined the queue and who was served.
     function manageAppendText(parent, tag, text) {

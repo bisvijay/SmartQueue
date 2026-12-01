@@ -2552,6 +2552,84 @@ class ApiTests(unittest.TestCase):
         self.assertNotIn(b"data-review-panel", home.data)
         self.assertNotIn(b"data-customer-tab", home.data)
 
+    def contact_csrf(self):
+        page = self.client.get("/contact")
+        self.assertEqual(page.status_code, 200)
+        return re.search(rb'name="csrf_token" value="([^"]+)"', page.data).group(1).decode()
+
+    def test_contact_page_shows_email_phone_and_form(self):
+        page = self.client.get("/contact")
+        self.assertEqual(page.status_code, 200)
+        self.assertIn(b"info@youarenext.in", page.data)
+        self.assertIn(b"+91 99711 12174", page.data)
+        self.assertIn(b'tel:+919971112174', page.data)
+        self.assertIn(b'name="message"', page.data)
+        self.assertIn(b"Send message", page.data)
+
+    def test_contact_inquiry_is_stored_and_admin_can_read_and_delete(self):
+        token = self.contact_csrf()
+        response = self.client.post("/contact", data={
+            "csrf_token": token,
+            "name": "Priya Sharma",
+            "email": "priya@example.com",
+            "phone": "98110 12345",
+            "message": "Please help me list my clinic.",
+        })
+        self.assertEqual(response.status_code, 200, response.get_data(as_text=True))
+        self.assertIn(b"Message sent", response.data)
+        inquiries = self.store.list("contact_inquiries")
+        self.assertEqual(len(inquiries), 1)
+        self.assertEqual(inquiries[0]["name"], "Priya Sharma")
+        self.assertEqual(inquiries[0]["email"], "priya@example.com")
+        self.assertEqual(inquiries[0]["phone"], "+919811012345")
+        self.assertEqual(inquiries[0]["message"], "Please help me list my clinic.")
+
+        denied = self.client.get("/api/admin/contact-inquiries")
+        self.assertEqual(denied.status_code, 403)
+        self.login_admin()
+        listing = self.client.get("/api/admin/contact-inquiries")
+        self.assertEqual(listing.status_code, 200, listing.get_data(as_text=True))
+        self.assertEqual(len(listing.json["inquiries"]), 1)
+        self.assertEqual(listing.json["inquiries"][0]["name"], "Priya Sharma")
+        inquiry_id = listing.json["inquiries"][0]["id"]
+        deleted = self.client.delete(f"/api/admin/contact-inquiries/{inquiry_id}")
+        self.assertEqual(deleted.status_code, 200, deleted.get_data(as_text=True))
+        self.assertEqual(self.store.list("contact_inquiries"), [])
+        missing = self.client.delete(f"/api/admin/contact-inquiries/{inquiry_id}")
+        self.assertEqual(missing.status_code, 404)
+
+    def test_contact_inquiry_validation_and_honeypot(self):
+        token = self.contact_csrf()
+        no_contact = self.client.post("/contact", data={
+            "csrf_token": token,
+            "name": "Priya Sharma",
+            "email": "",
+            "phone": "",
+            "message": "Hello, I have a question.",
+        })
+        self.assertEqual(no_contact.status_code, 400)
+        self.assertIn(b"so we can reply", no_contact.data)
+        bad_email = self.client.post("/contact", data={
+            "csrf_token": token,
+            "name": "Priya Sharma",
+            "email": "not-an-email",
+            "phone": "",
+            "message": "Hello, I have a question.",
+        })
+        self.assertEqual(bad_email.status_code, 400)
+        self.assertEqual(self.store.list("contact_inquiries"), [])
+        bot = self.client.post("/contact", data={
+            "csrf_token": token,
+            "name": "Spam Bot",
+            "email": "bot@example.com",
+            "phone": "",
+            "message": "Buy followers now please.",
+            "website": "http://spam.example",
+        })
+        self.assertEqual(bot.status_code, 200)
+        self.assertIn(b"Message sent", bot.data)
+        self.assertEqual(self.store.list("contact_inquiries"), [])
+
     def test_freeze_blocks_joins_and_close_day_clears_waiting(self):
         provider_user = self.create_account("provider", "freeze-owner@example.com")
         provider_id = str(provider_user["providerId"])

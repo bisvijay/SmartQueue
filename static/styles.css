@@ -655,6 +655,17 @@ h1, h2, h3, p { margin-top: 0; }
 .registration-field > label span, .registration-field > small { color: #858d84; font-size: 9px; font-weight: 400; }
 .registration-field input, .registration-field select { width: 100%; min-height: 42px; padding: 0 12px; border: 1px solid #e5e8e2; border-radius: 6px; outline: 0; background: #fff; color: #343c35; font: inherit; font-size: 11px; }
 .registration-field input:focus, .registration-field select:focus { border-color: #719174; box-shadow: 0 0 0 3px rgba(83, 125, 87, .1); }
+.registration-field textarea { width: 100%; padding: 10px 12px; border: 1px solid #e5e8e2; border-radius: 6px; outline: 0; background: #fff; color: #343c35; font: inherit; font-size: 11px; line-height: 1.6; resize: vertical; }
+.registration-field textarea:focus { border-color: #719174; box-shadow: 0 0 0 3px rgba(83, 125, 87, .1); }
+.inquiry-form { margin-top: 14px; }
+.inquiry-honeypot { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
+.admin-inquiry-row { padding: 14px 0; border-top: 1px solid #ecefea; }
+.admin-inquiry-row:first-child { border-top: 0; }
+.admin-inquiry-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.admin-inquiry-head strong { color: #374139; font-size: 12px; }
+.admin-inquiry-head small { color: #858d84; font-size: 9px; }
+.admin-inquiry-contact { margin: 4px 0 0; color: #507451; font-size: 10px; }
+.admin-inquiry-message { margin: 6px 0 10px; color: #4c554d; font-size: 11px; line-height: 1.65; white-space: pre-wrap; }
 .registration-field input::placeholder { color: #a0a69e; }
 .registration-field input[type="file"] { height: auto; min-height: 42px; padding: 8px; color: #667166; font-size: 10px; }
 .registration-field input[type="file"]::file-selector-button { margin-right: 10px; padding: 7px 10px; border: 0; border-radius: 4px; background: var(--accent-soft); color: var(--accent-mid); font: inherit; font-weight: 700; cursor: pointer; }

@@ -23,6 +23,7 @@ TABLES = {
     "ad_media": "ad_media",
     "ad_events": "ad_events",
     "customer_reviews": "customer_reviews",
+    "contact_inquiries": "contact_inquiries",
 }
 
 
@@ -382,6 +383,15 @@ class PostgresStore:
         })
         return record
 
+    @staticmethod
+    def _contact_inquiry_record(row):
+        record = dict(row["app_data"] or {})
+        record.update({
+            "id": str(row["id"]),
+            "createdAt": row["created_at"].isoformat(),
+        })
+        return record
+
     def _get(self, connection, collection, record_id):
         if collection == "users":
             row = connection.execute("SELECT * FROM accounts WHERE id = %s", (_uuid(record_id),)).fetchone()
@@ -419,6 +429,9 @@ class PostgresStore:
         if collection == "customer_reviews":
             row = connection.execute("SELECT * FROM customer_reviews WHERE id = %s", (_uuid(record_id),)).fetchone()
             return self._customer_review_record(row) if row else None
+        if collection == "contact_inquiries":
+            row = connection.execute("SELECT * FROM contact_inquiries WHERE id = %s", (_uuid(record_id),)).fetchone()
+            return self._contact_inquiry_record(row) if row else None
         raise ValueError(f"Unknown collection: {collection}")
 
     def get(self, collection, record_id):
@@ -466,6 +479,9 @@ class PostgresStore:
             if collection == "customer_reviews":
                 rows = connection.execute("SELECT * FROM customer_reviews ORDER BY created_at, id").fetchall()
                 return [self._customer_review_record(row) for row in rows]
+            if collection == "contact_inquiries":
+                rows = connection.execute("SELECT * FROM contact_inquiries ORDER BY created_at, id").fetchall()
+                return [self._contact_inquiry_record(row) for row in rows]
             rows = connection.execute("SELECT * FROM provider_reviews ORDER BY created_at, id").fetchall()
             return [
                 {**dict(row["app_data"] or {}), "id": str(row["id"]), "providerId": str(row["provider_id"]),
@@ -709,6 +725,24 @@ class PostgresStore:
         """, values)
         return True
 
+    def _write_contact_inquiry(self, connection, record, create=False):
+        extra = self._extra(record, {"id", "createdAt"})
+        values = (
+            _uuid(record["id"]),
+            _timestamp(record.get("createdAt")), json.dumps(extra),
+        )
+        command = """
+            INSERT INTO contact_inquiries (id, created_at, app_data)
+            VALUES (%s, %s, %s::jsonb)
+        """
+        if create:
+            return connection.execute(command + " ON CONFLICT DO NOTHING RETURNING id", values).fetchone() is not None
+        connection.execute(command + """
+            ON CONFLICT (id) DO UPDATE SET
+            created_at=EXCLUDED.created_at, app_data=EXCLUDED.app_data
+        """, values)
+        return True
+
     def put(self, collection, record_id, data, index_entry=None):
         record = dict(data)
         record["id"] = str(record_id)
@@ -722,6 +756,7 @@ class PostgresStore:
             "ad_media": self._write_ad_media,
             "ad_events": self._write_ad_event,
             "customer_reviews": self._write_customer_review,
+            "contact_inquiries": self._write_contact_inquiry,
         }.get(collection)
         if not writer:
             raise ValueError(f"Unknown collection: {collection}")
@@ -741,6 +776,7 @@ class PostgresStore:
             "ad_media": self._write_ad_media,
             "ad_events": self._write_ad_event,
             "customer_reviews": self._write_customer_review,
+            "contact_inquiries": self._write_contact_inquiry,
         }.get(collection)
         if not writer:
             raise ValueError(f"Unknown collection: {collection}")
