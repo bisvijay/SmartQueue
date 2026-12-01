@@ -5,6 +5,19 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#f6f7f4" />
     <meta name="description" content="Find nearby services and spend less time waiting with YouAreNext." />
+    <link rel="canonical" href="{{ site_origin }}/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="YouAreNext" />
+    <meta property="og:title" content="YouAreNext — Queue Smarter." />
+    <meta property="og:description" content="Find nearby services and spend less time waiting with YouAreNext." />
+    <meta property="og:url" content="{{ site_origin }}/" />
+    <meta property="og:image" content="{{ site_origin }}{{ url_for('branding_asset', asset_name='logo.png', v='3') }}" />
+    <meta name="twitter:card" content="summary" />
+    {% if view == 'customer' %}
+    <script type="application/ld+json">
+    {"@context": "https://schema.org", "@graph": [{"@type": "Organization", "name": "YouAreNext", "url": "{{ site_origin }}/", "logo": "{{ site_origin }}{{ url_for('branding_asset', asset_name='logo.png', v='3') }}", "email": "info@youarenext.in", "slogan": "Queue Smarter"}, {"@type": "WebSite", "name": "YouAreNext", "url": "{{ site_origin }}/"}]}
+    </script>
+    {% endif %}
     <meta name="csrf-token" content="{{ csrf_token() }}" />
     <title>YouAreNext — Queue Smarter.</title>
     <script>try{var t=window.localStorage.getItem("smartqueue.theme");if(t&&t!=="classic")document.documentElement.dataset.theme=t;}catch(e){}</script>
@@ -192,7 +205,7 @@
               </div>
               <div class="provider-content">
                 <div class="provider-heading">
-                  <div><p class="eyebrow">{{ provider.category }}</p><h3 data-i18n-name>{{ provider.name }}</h3></div>
+                  <div><p class="eyebrow">{{ provider.category }}</p><h3><a class="provider-name-link" data-i18n-name href="{{ url_for('public_walk_in', provider_id=provider.id) }}">{{ provider.name }}</a></h3></div>
                   <div class="rating"><span aria-hidden="true">★</span> {{ provider.rating }} <span class="review-count">({{ provider.reviews }})</span></div>
                 </div>
                 <p class="provider-description">{{ provider.description }}</p>

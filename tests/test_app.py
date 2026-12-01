@@ -455,6 +455,31 @@ class ApiTests(unittest.TestCase):
         dictionary.close()
         self.assertEqual(len(self.store.list("providers")), 4)
 
+    def test_seo_robots_sitemap_meta_and_card_links(self):
+        robots = self.client.get("/robots.txt")
+        self.assertEqual(robots.status_code, 200)
+        self.assertIn(b"Sitemap: https://youarenext.in/sitemap.xml", robots.data)
+        self.assertIn(b"Disallow: /api/", robots.data)
+        robots.close()
+        sitemap = self.client.get("/sitemap.xml")
+        self.assertEqual(sitemap.status_code, 200)
+        self.assertIn(b"<loc>https://youarenext.in/</loc>", sitemap.data)
+        self.assertIn(b"<loc>https://youarenext.in/how-to-use</loc>", sitemap.data)
+        # Sample providers stay out of the sitemap.
+        self.assertNotIn(b"/providers/", sitemap.data)
+        sitemap.close()
+        home = self.client.get("/")
+        self.assertIn(b'<link rel="canonical" href="https://youarenext.in/" />', home.data)
+        self.assertIn(b'property="og:image"', home.data)
+        self.assertIn(b'"@type": "Organization"', home.data)
+        self.assertIn(b'"@type": "WebSite"', home.data)
+        # Provider card names link to the provider's walk-in page.
+        provider = self.store.list("providers")[0]
+        self.assertIn(f'href="/providers/{provider["id"]}/walk-in"'.encode(), home.data)
+        login = self.client.get("/login")
+        self.assertIn(b'content="noindex, nofollow"', login.data)
+        login.close()
+
     def test_provider_admin_and_static_pages_render(self):
         self.create_account("provider")
         self.login_account("jamie@example.com")

@@ -803,11 +803,14 @@ def create_app(test_config=None):
         if path:
             path.unlink(missing_ok=True)
 
+    SITE_ORIGIN = "https://youarenext.in"
+
     @app.context_processor
     def inject_template_state():
         return {
             "current_user": current_user(),
             "csrf_token": csrf_token,
+            "site_origin": SITE_ORIGIN,
             "admin_authenticated": bool(app.config["ADMIN_PASSWORD"] and session.get("admin_authenticated") is True),
         }
 
@@ -1578,6 +1581,41 @@ def create_app(test_config=None):
     @app.get("/privacy-terms")
     def privacy_terms():
         return render_template("privacy_terms.html")
+
+    @app.get("/robots.txt")
+    def robots_txt():
+        body = (
+            "User-agent: *\n"
+            "Allow: /\n"
+            "Disallow: /admin\n"
+            "Disallow: /api/\n"
+            "Disallow: /login\n"
+            "Disallow: /register\n"
+            "Disallow: /reset-password\n"
+            "\n"
+            f"Sitemap: {SITE_ORIGIN}/sitemap.xml\n"
+        )
+        response = make_response(body)
+        response.mimetype = "text/plain"
+        return response
+
+    @app.get("/sitemap.xml")
+    def sitemap_xml():
+        # Platform pages only for now: every current provider is sample
+        # data, so provider walk-in pages stay out of the sitemap until
+        # real providers launch.
+        pages = ["/", "/how-to-use", "/contact", "/privacy-terms"]
+        urls = "".join(
+            f"<url><loc>{SITE_ORIGIN}{path}</loc></url>" for path in pages
+        )
+        body = (
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
+            f"{urls}</urlset>"
+        )
+        response = make_response(body)
+        response.mimetype = "application/xml"
+        return response
 
     @app.route("/login", methods=["GET", "POST"])
     def login():
