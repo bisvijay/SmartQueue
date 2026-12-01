@@ -2566,6 +2566,20 @@ class ApiTests(unittest.TestCase):
         self.assertIn(b'name="message"', page.data)
         self.assertIn(b"Send message", page.data)
 
+    def test_header_nav_has_contact_us_not_how_it_works(self):
+        home = self.client.get("/")
+        nav = re.search(rb'<nav class="main-nav".*?</nav>', home.data, re.DOTALL)
+        self.assertIsNotNone(nav)
+        self.assertIn(b'href="/contact"', nav.group(0))
+        self.assertIn(b"Contact us", nav.group(0))
+        self.assertNotIn(b"How it works", nav.group(0))
+        contact = self.client.get("/contact")
+        contact_nav = re.search(rb'<nav class="main-nav".*?</nav>', contact.data, re.DOTALL)
+        self.assertIsNotNone(contact_nav)
+        self.assertIn(b"Contact us", contact_nav.group(0))
+        self.assertIn(b"How to use", contact_nav.group(0))
+        self.assertIn(b"For providers", contact_nav.group(0))
+
     def test_contact_inquiry_is_stored_and_admin_can_read_and_delete(self):
         token = self.contact_csrf()
         response = self.client.post("/contact", data={
