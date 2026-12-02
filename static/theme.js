@@ -40,7 +40,7 @@
 
   function injectPicker() {
     if (document.querySelector(".theme-picker")) return;
-    const host = document.querySelector(".header-actions") || document.querySelector(".header-inner");
+    const host = document.querySelector(".header-pickers") || document.querySelector(".header-actions") || document.querySelector(".header-inner");
     if (!host) return;
     const wrap = document.createElement("span");
     wrap.className = "theme-picker-wrap";

@@ -27,6 +27,32 @@
           <a class="brand" href="{{ url_for('home') }}" aria-label="YouAreNext home">
             <img class="brand-logo" src="{{ url_for('branding_asset', asset_name='logo.png', v='3') }}" alt="YouAreNext" />
           </a>
+          <nav class="main-nav" aria-label="Main navigation">
+            <a class="nav-link" href="{{ url_for('home') }}">Discover</a>
+            <a class="nav-link active" href="{{ url_for('how_to_use') }}">How to use</a>
+            <a class="nav-link" href="{{ url_for('contact') }}">Contact us</a>
+            <a class="nav-link" href="{{ url_for('home', view='provider') }}">Provider</a>
+          </nav>
+          <div class="header-actions">
+            <span class="header-pickers"></span>
+            {% if current_user %}
+            <span class="signed-in-chip">
+              <span class="signed-in-avatar">{% set name_parts = (current_user.name or "").split() %}{{ ((name_parts[0][:1] if name_parts else "?") ~ (name_parts[1][:1] if name_parts|length > 1 else ""))|upper }}</span>
+              <span class="signed-in-meta"><strong data-i18n-name>{{ current_user.name or "Guest" }}</strong><small>{{ current_user.role|capitalize }}</small></span>
+            </span>
+            {% elif admin_authenticated %}
+            <span class="signed-in-chip">
+              <span class="signed-in-avatar">AD</span>
+              <span class="signed-in-meta"><strong>Administrator</strong><small>Admin</small></span>
+            </span>
+            {% endif %}
+            {% if current_user or admin_authenticated %}
+            <form action="{{ url_for('logout') }}" method="post" class="logout-form"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}" /><button class="nav-link" type="submit">Sign out</button></form>
+            {% else %}
+            <a class="button button-dark signup-link" href="{{ url_for('register') }}">Sign up</a>
+            <a class="nav-link login-link" href="{{ url_for('login') }}">Log in</a>
+            {% endif %}
+          </div>
         </div>
       </header>
       <main class="content-page guide-page">

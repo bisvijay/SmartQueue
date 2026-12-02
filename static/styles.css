@@ -44,6 +44,8 @@ a { color: inherit; text-decoration: none; }
 .nav-link:hover, .nav-link.active { color: var(--green-dark); }
 .nav-link.active::after { position: absolute; content: ""; height: 2px; left: 0; right: 0; bottom: -30px; background: var(--accent-mid); }
 .header-actions { display: flex; align-items: center; gap: 20px; }
+.header-pickers { display: inline-flex; align-items: center; gap: 12px; }
+.header-pickers:empty { display: none; }
 .login-link { color: var(--accent-mid); }
 .logout-form { margin: 0; }
 .provider-card-actions { display: flex; align-items: center; gap: 8px; }
