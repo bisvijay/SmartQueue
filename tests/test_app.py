@@ -1179,6 +1179,32 @@ class ApiTests(unittest.TestCase):
         self.assertIn(b"data-admin-manage-panel", admin_page.data)
         self.assertIn(b"provider-locations-data", admin_page.data)
 
+    def test_provider_nav_points_to_guide_for_customers_and_dashboard_for_providers(self):
+        # Anonymous and customer visitors land on the provider guide tab,
+        # not on a provider dashboard they do not have.
+        home = self.client.get("/")
+        nav = re.search(rb'<nav class="main-nav".*?</nav>', home.data, re.DOTALL)
+        self.assertIn(b'href="/how-to-use?for=providers"', nav.group(0))
+        guide = self.client.get("/how-to-use?for=providers")
+        self.assertEqual(guide.status_code, 200)
+        self.assertIn(b'href="/register?role=provider"', guide.data)
+        self.assertIn(b"Register your business", guide.data)
+
+        owner = self.create_account("provider", "nav-owner@example.com")
+        self.relogin("nav-owner@example.com")
+        provider_home = self.client.get("/")
+        provider_nav = re.search(rb'<nav class="main-nav".*?</nav>', provider_home.data, re.DOTALL)
+        self.assertIn(b'data-view="provider"', provider_nav.group(0))
+        self.assertIn(b">Provider</button>", provider_nav.group(0))
+
+    def test_register_role_can_be_preselected_from_query(self):
+        page = self.client.get("/register?role=provider")
+        self.assertEqual(page.status_code, 200)
+        self.assertRegex(page.data, rb'value="provider"[^>]*checked')
+        self.assertNotRegex(page.data, rb'value="customer"[^>]*checked')
+        default_page = self.client.get("/register")
+        self.assertRegex(default_page.data, rb'value="customer"[^>]*checked')
+
     def test_admin_approvals_have_status_filter_markup(self):
         owner = self.create_account("provider", "filterable@example.com")
         provider_id = str(owner["providerId"])
@@ -2661,7 +2687,8 @@ class ApiTests(unittest.TestCase):
         self.assertIn(b'href="/contact"', nav.group(0))
         self.assertIn(b"Contact us", nav.group(0))
         self.assertNotIn(b"How it works", nav.group(0))
-        self.assertIn(b">Provider</button>", nav.group(0))
+        self.assertIn(b'href="/how-to-use?for=providers"', nav.group(0))
+        self.assertIn(b">Provider</a>", nav.group(0))
         self.assertNotIn(b"For providers", nav.group(0))
         self.assertIn(b"header-pickers", home.data)
         for path in ("/contact", "/how-to-use"):

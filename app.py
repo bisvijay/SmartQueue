@@ -1818,7 +1818,9 @@ def create_app(test_config=None):
     def register():
         cleanup_expired_registration_photos()
         if request.method == "GET":
+            role = request.args.get("role", "").strip().lower()
             return render_registration(
+                form={"role": role} if role in {"customer", "provider"} else None,
                 created=request.args.get("created") == "1",
                 photo_staged=registration_photo_path() is not None,
             )

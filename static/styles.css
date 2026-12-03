@@ -228,6 +228,8 @@ h1, h2, h3, p { margin-top: 0; }
 .guide-tabs { margin: 6px 0 4px; }
 [data-guide-panel][hidden] { display: none !important; }
 .guide-heading { margin: 26px 0 12px; font-size: 18px; }
+.guide-cta { margin: 30px 0 6px; }
+.guide-cta .button { min-height: 42px; padding: 0 20px; font-size: 12px; }
 .guide-page .how-diagram { margin-bottom: 6px; }
 .guide-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin-top: 18px; }
 @media (max-width: 640px) { .guide-page .how-diagram { flex-wrap: wrap; } .guide-page .how-arrow { display: none; } .guide-page .how-node { flex: 1 1 40%; } }
