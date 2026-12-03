@@ -40,7 +40,7 @@ a { color: inherit; text-decoration: none; }
 .brand { display: inline-flex; align-items: center; gap: 10px; font-family: var(--display); font-size: 19px; font-weight: 800; letter-spacing: -1px; }
 .brand-logo { display: block; height: 44px; width: auto; }
 .main-nav { display: flex; align-items: center; gap: 36px; margin-left: 60px; }
-.nav-link { position: relative; border: 0; background: none; color: #6d746e; font-size: 13px; font-weight: 600; cursor: pointer; }
+.nav-link { position: relative; border: 0; background: none; color: #6d746e; font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap; }
 .nav-link:hover, .nav-link.active { color: var(--green-dark); }
 .nav-link.active::after { position: absolute; content: ""; height: 2px; left: 0; right: 0; bottom: -30px; background: var(--accent-mid); }
 .header-actions { display: flex; align-items: center; gap: 20px; }
@@ -57,7 +57,7 @@ a { color: inherit; text-decoration: none; }
 .signed-in-meta strong { font-size: 12.5px; color: var(--green-dark); white-space: nowrap; }
 .signed-in-meta small { font-size: 10.5px; color: #899187; }
 .admin-link { white-space: nowrap; }
-.queue-shortcut { color: var(--green); font-size: 12px; font-weight: 700; display: flex; align-items: center; gap: 8px; }
+.queue-shortcut { color: var(--green); font-size: 12px; font-weight: 700; display: flex; align-items: center; gap: 8px; white-space: nowrap; }
 .queue-dot, .status-dot, .pulse-dot { display: inline-block; flex: 0 0 auto; width: 7px; height: 7px; background: var(--accent-bright); border-radius: 50%; }
 
 .hero { background: linear-gradient(135deg, var(--accent-wash), var(--accent-soft) 55%, var(--accent-sun)); overflow: hidden; }
@@ -497,6 +497,18 @@ h1, h2, h3, p { margin-top: 0; }
 
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
 
+@media (max-width: 1250px) {
+  /* Mid-width screens: the full logged-in header (nav + My queues +
+     both pickers + user chip) no longer fits on one line, so let it
+     wrap onto a second right-aligned row instead of crushing the
+     links into two-line text. */
+  .site-header { height: auto; min-height: 78px; }
+  .header-inner { height: auto; flex-wrap: wrap; row-gap: 8px; padding: 10px 0; }
+  .brand, .signed-in-chip, .queue-shortcut { flex-shrink: 0; }
+  .main-nav { margin-left: 24px; gap: 20px; }
+  .main-nav .nav-link.active::after { display: none; }
+  .header-actions { flex-wrap: wrap; justify-content: flex-end; gap: 12px; margin-left: auto; }
+}
 @media (max-width: 850px) {
   .main-nav { margin-left: 0; gap: 19px; }
   .hero-inner { min-height: 365px; }
