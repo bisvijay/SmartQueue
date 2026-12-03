@@ -52,8 +52,6 @@
     "Without the wait.": "बिना इंतज़ार के।",
     "Find a spot in line before you leave. More living, less waiting.": "निकलने से पहले लाइन में अपनी जगह पक्की करें। ज़्यादा जीना, कम इंतज़ार।",
     "Find your place": "अपनी जगह खोजें",
-    "A little more": "आपके दिन में",
-    "room in your day.": "थोड़ी और जगह।",
     // How it works
     "HOW IT WORKS": "यह कैसे काम करता है",
     "Your place in line,": "लाइन में आपकी जगह,",

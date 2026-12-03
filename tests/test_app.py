@@ -2714,6 +2714,19 @@ class ApiTests(unittest.TestCase):
         self.assertIn(b"data-customer-tab", home.data)
         self.assertIn(b"data-reviews-empty", home.data)
 
+    def test_admin_nav_link_only_when_admin_signed_in(self):
+        # Visitors and regular users never see the Admin nav item.
+        self.assertNotIn(b'href="/?view=admin"', self.client.get("/").data)
+        self.assertNotIn(b'href="/?view=admin"', self.client.get("/contact").data)
+        self.login_admin()
+        home = self.client.get("/")
+        self.assertIn(b'href="/?view=admin"', home.data)
+        self.assertIn(b'href="/?view=admin"', self.client.get("/contact").data)
+        self.assertIn(b'href="/?view=admin"', self.client.get("/how-to-use").data)
+        admin_page = self.client.get("/?view=admin")
+        self.assertEqual(admin_page.status_code, 200)
+        self.assertIn(b'href="/?view=admin"', admin_page.data)
+
     def test_customer_can_complete_own_serving_visit(self):
         owner = self.create_account("provider", "selfcomplete-owner@example.com")
         provider_id = str(owner["providerId"])

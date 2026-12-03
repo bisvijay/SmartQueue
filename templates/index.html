@@ -55,6 +55,9 @@
             {% else %}
             <a class="nav-link" href="{{ url_for('how_to_use') }}?for=providers">Provider</a>
             {% endif %}
+            {% if admin_authenticated %}
+            <a class="nav-link {% if view == 'admin' %}active{% endif %}" href="{{ url_for('home', view='admin') }}">Admin</a>
+            {% endif %}
           </nav>
           <div class="header-actions">
             <span class="header-pickers"></span>
@@ -93,8 +96,7 @@
             </div>
             <div class="hero-art" aria-hidden="true">
               <div class="hero-sun"></div><div class="hero-orbit orbit-one"></div><div class="hero-orbit orbit-two"></div>
-              <span class="hero-spark spark-one">✦</span><span class="hero-spark spark-two">✳</span>
-              <span class="hero-caption">A little more<br />room in your day.</span>
+              <span class="hero-spark spark-one">✦</span>
             </div>
             <div class="ad-slot ad-slot-home" data-ad-placement="home" hidden></div>
           </div>

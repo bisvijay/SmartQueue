@@ -52,6 +52,80 @@
     }).catch(() => {});
   }
 
+  let adLightbox = null;
+
+  function closeAdLightbox() {
+    if (!adLightbox) return;
+    const video = adLightbox.querySelector("video");
+    if (video) {
+      try {
+        video.pause();
+      } catch {
+        /* already detached */
+      }
+    }
+    adLightbox.hidden = true;
+    adLightbox.replaceChildren();
+    if (document.fullscreenElement) {
+      const exited = document.exitFullscreen?.();
+      if (exited) exited.catch(() => {});
+    }
+  }
+
+  function openAdLightbox(ad) {
+    if (!adLightbox) {
+      adLightbox = document.createElement("div");
+      adLightbox.className = "ad-lightbox";
+      adLightbox.hidden = true;
+      adLightbox.addEventListener("click", (event) => {
+        if (event.target === adLightbox) closeAdLightbox();
+      });
+      document.addEventListener("keydown", (event) => {
+        if (event.key === "Escape" && adLightbox && !adLightbox.hidden) closeAdLightbox();
+      });
+      document.addEventListener("fullscreenchange", () => {
+        if (!document.fullscreenElement && adLightbox && !adLightbox.hidden) {
+          adLightbox.hidden = true;
+          adLightbox.replaceChildren();
+        }
+      });
+      document.body.appendChild(adLightbox);
+    }
+    adLightbox.replaceChildren();
+    const close = document.createElement("button");
+    close.type = "button";
+    close.className = "ad-lightbox-close";
+    close.textContent = "✕";
+    close.setAttribute("aria-label", "Close full screen advertisement");
+    close.addEventListener("click", closeAdLightbox);
+    adLightbox.appendChild(close);
+    if (ad.contentType === "text") {
+      const text = document.createElement("p");
+      text.className = "ad-lightbox-text";
+      text.textContent = ad.textContent || "";
+      adLightbox.appendChild(text);
+    } else if (ad.contentType === "video") {
+      const video = document.createElement("video");
+      video.className = "ad-lightbox-media";
+      video.src = ad.mediaUrl;
+      video.controls = true;
+      video.autoplay = true;
+      video.playsInline = true;
+      adLightbox.appendChild(video);
+    } else {
+      const img = document.createElement("img");
+      img.className = "ad-lightbox-media";
+      img.alt = "Advertisement";
+      img.src = ad.mediaUrl;
+      adLightbox.appendChild(img);
+    }
+    adLightbox.hidden = false;
+    if (adLightbox.requestFullscreen) {
+      const attempt = adLightbox.requestFullscreen();
+      if (attempt) attempt.catch(() => {});
+    }
+  }
+
   function buildAdElement(ad) {
     const wrap = document.createElement("div");
     wrap.className = "ad-creative";
@@ -59,6 +133,16 @@
     tag.className = "ad-tag";
     tag.textContent = "Ad";
     wrap.appendChild(tag);
+    const expand = document.createElement("button");
+    expand.type = "button";
+    expand.className = "ad-expand";
+    expand.textContent = "⛶";
+    expand.setAttribute("aria-label", "View advertisement full screen");
+    expand.addEventListener("click", (event) => {
+      event.stopPropagation();
+      openAdLightbox(ad);
+    });
+    wrap.appendChild(expand);
     if (ad.contentType === "text") {
       const text = document.createElement("p");
       text.className = "ad-text";
