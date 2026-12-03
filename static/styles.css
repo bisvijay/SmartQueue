@@ -485,6 +485,7 @@ h1, h2, h3, p { margin-top: 0; }
 .admin-visit-row .visit-status { font-weight: 700; }
 .admin-manage-notice { color: #3c5a34; font-size: 10px; }
 .admin-approval-filters { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 0 4px; }
+.admin-provider-list [hidden] { display: none; }
 .admin-manage-photo { display: grid; gap: 10px; justify-items: start; margin-bottom: 6px; }
 .admin-manage-photo-img { width: 180px; max-width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 12px; border: 1px solid var(--line); }
 .rejected { background: #fff0ef; color: #854848; }
