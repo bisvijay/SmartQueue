@@ -2714,6 +2714,50 @@ class ApiTests(unittest.TestCase):
         self.assertIn(b"data-customer-tab", home.data)
         self.assertIn(b"data-reviews-empty", home.data)
 
+    def test_customer_can_complete_own_serving_visit(self):
+        owner = self.create_account("provider", "selfcomplete-owner@example.com")
+        provider_id = str(owner["providerId"])
+        self.create_account("customer", "selfcomplete-customer@example.com")
+        self.relogin("selfcomplete-customer@example.com")
+        joined = self.client.post("/api/queues", json={"providerId": int(provider_id)})
+        self.assertEqual(joined.status_code, 201, joined.get_data(as_text=True))
+        visit_id = joined.json["queue"]["id"]
+
+        # Still waiting: the customer cannot complete yet.
+        self.assertEqual(self.client.post(f"/api/queues/{visit_id}/complete").status_code, 409)
+
+        self.client.post("/logout")
+        self.relogin("selfcomplete-owner@example.com")
+        self.assertEqual(
+            self.client.patch(
+                f"/api/providers/{provider_id}/queues/{visit_id}", json={"action": "serve"}
+            ).status_code,
+            200,
+        )
+        self.client.post("/logout")
+
+        # Another customer cannot complete this visit.
+        self.fresh_csrf()
+        self.create_account("customer", "selfcomplete-other@example.com")
+        self.relogin("selfcomplete-other@example.com")
+        self.assertEqual(self.client.post(f"/api/queues/{visit_id}/complete").status_code, 404)
+        self.client.post("/logout")
+
+        # The visit's own customer can complete it when the shop forgets to.
+        self.relogin("selfcomplete-customer@example.com")
+        done = self.client.post(f"/api/queues/{visit_id}/complete")
+        self.assertEqual(done.status_code, 200, done.get_data(as_text=True))
+        entry = self.store.get("queues", visit_id)
+        self.assertEqual(entry["status"], "completed")
+        self.assertEqual(entry["completedBy"], "customer")
+        # The (unreliable) duration is not folded into the shop's averages.
+        provider = self.store.get("providers", provider_id)
+        stats = provider.get("overallStats") or {}
+        self.assertEqual(stats.get("count", 0), 0)
+        # And the visit becomes rateable.
+        home = self.client.get("/")
+        self.assertIn(b"data-review-panel", home.data)
+
     def test_customer_tabs_are_permanent_for_customers_only(self):
         # Anonymous visitors get no tab bar.
         self.assertNotIn(b"data-customer-tab", self.client.get("/").data)

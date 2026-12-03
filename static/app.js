@@ -201,6 +201,19 @@
       }
     }));
 
+    document.querySelectorAll(".complete-service").forEach((button) => button.addEventListener("click", async () => {
+      button.disabled = true;
+      try {
+        await api(`/api/queues/${encodeURIComponent(button.dataset.queueId)}/complete`, {
+          method: "POST",
+        });
+        window.location.reload();
+      } catch (error) {
+        button.disabled = false;
+        showError(error.message);
+      }
+    }));
+
     document.querySelectorAll(".favorite-button").forEach((button) => button.addEventListener("click", async () => {
       const adding = button.getAttribute("aria-pressed") !== "true";
       button.disabled = true;

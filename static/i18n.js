@@ -134,6 +134,7 @@
     "in line": "लाइन में",
     "We’ll keep your place here": "हम आपकी जगह यहाँ सुरक्षित रखेंगे",
     "Leave queue": "कतार छोड़ें",
+    "Complete service": "सेवा पूर्ण करें",
     "Join queue": "कतार में शामिल हों",
     "What service do you need?": "आपको कौन-सी सेवा चाहिए?",
     "You can pick more than one": "आप एक से अधिक चुन सकते हैं",

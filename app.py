@@ -2573,6 +2573,44 @@ def create_app(test_config=None):
         store.put("queues", visit["id"], visit, visit)
         return jsonify(ok=True)
 
+    @app.post("/api/queues/<queue_id>/complete")
+    def complete_own_visit(queue_id):
+        user = require_user("customer")
+        if not CLIENT_ID.fullmatch(queue_id):
+            raise ApiError(400, "A valid queue ID is required.")
+        with store.transaction():
+            queue = store.get("queues", queue_id)
+            if not queue or queue.get("customerId") != user["id"]:
+                raise ApiError(404, "Queue entry not found.")
+            if queue.get("status") != "serving":
+                raise ApiError(409, "Only a visit currently being served can be completed.")
+            store.lock_providers([queue["providerId"]])
+            queue = store.get("queues", queue_id)
+            if (
+                not queue
+                or queue.get("customerId") != user["id"]
+                or queue.get("status") != "serving"
+            ):
+                raise ApiError(409, "Only a visit currently being served can be completed.")
+            provider = require_provider(str(queue["providerId"]))
+            queue["status"] = "completed"
+            queue["completedAt"] = datetime.now(timezone.utc).isoformat()
+            queue["completedBy"] = "customer"
+            store.put("queues", queue["id"], queue, queue)
+            # No record_service_time here: when the shop forgot to complete
+            # the visit, the elapsed time includes that delay and would skew
+            # the provider's measured service averages.
+            promote_buffer_entries(provider)
+            refresh_provider_metrics(provider)
+            store.put("providers", str(provider["id"]), provider, provider)
+            log.info(
+                "queue.complete_by_customer queue=%s customer=%s provider=%s",
+                queue["id"],
+                user["id"],
+                provider["id"],
+            )
+            return jsonify(queue=queue)
+
     @app.delete("/api/queues/<queue_id>")
     def leave_queue(queue_id):
         user = require_user("customer")

@@ -162,6 +162,7 @@
             <div class="queue-panel-action">
               {% if item.buffer %}<p class="buffer-note"><span class="status-dot"></span> You’re on the buffer waitlist — today’s regular queue is full. The shop will fit you in if time opens up, but a spot today isn’t guaranteed.</p>{% else %}<p><span class="status-dot"></span> We’ll keep your place here</p>{% endif %}
               {% if queue.status == 'waiting' %}<button class="text-button leave-queue" data-queue-id="{{ queue.id }}">Leave queue</button>{% endif %}
+              {% if queue.status == 'serving' %}<button class="button button-dark complete-service" type="button" data-queue-id="{{ queue.id }}">Complete service</button>{% endif %}
             </div>
           </section>
           {% endfor %}
