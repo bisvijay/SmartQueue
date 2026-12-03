@@ -1470,6 +1470,7 @@ def create_app(test_config=None):
             listed["hours"] = provider_display_hours(listed)
         my_queues = []
         reviewable_visits = []
+        queue_history = {"completed": [], "removed": [], "dequeued": []}
         user = current_user()
         if user and user.get("role") == "customer":
             providers_by_id = {str(provider["id"]): provider for provider in all_providers}
@@ -1518,6 +1519,54 @@ def create_app(test_config=None):
                     "provider": provider_for_queue,
                     "review": reviews_by_visit.get(str(entry["id"])),
                 })
+            history_entries = [
+                entry
+                for entry in store.list("queues")
+                if entry.get("customerId") == user["id"]
+                and entry.get("status") in {"completed", "no_show"}
+            ]
+            history_entries.sort(
+                key=lambda entry: entry.get("endedAt")
+                or entry.get("completedAt")
+                or entry.get("removedAt")
+                or entry.get("createdAt", ""),
+                reverse=True,
+            )
+            for entry in history_entries:
+                provider_for_queue = providers_by_id.get(str(entry["providerId"]))
+                if not provider_for_queue:
+                    continue
+                if entry.get("status") == "completed":
+                    bucket, label = "completed", "VISIT COMPLETED"
+                    stamp = entry.get("completedAt")
+                elif entry.get("removeReason") == "removed":
+                    bucket, label = "removed", "REMOVED BY THE SHOP"
+                    stamp = entry.get("removedAt") or entry.get("endedAt")
+                elif entry.get("removeReason") == "day_end":
+                    bucket, label = "dequeued", "DEQUEUED (DAY ENDED)"
+                    stamp = entry.get("removedAt") or entry.get("endedAt")
+                else:
+                    bucket, label = "dequeued", "DEQUEUED (NO-SHOW)"
+                    stamp = entry.get("removedAt") or entry.get("endedAt")
+                if len(queue_history[bucket]) >= 20:
+                    continue
+                date_label = None
+                stamp = stamp or entry.get("createdAt")
+                if stamp:
+                    try:
+                        moment = datetime.fromisoformat(stamp)
+                        date_label = (
+                            f"{provider_local_now(provider_for_queue, moment).strftime('%d %b %Y')}"
+                            f" · {format_local_time(provider_for_queue, moment)}"
+                        )
+                    except (TypeError, ValueError):
+                        date_label = None
+                queue_history[bucket].append({
+                    "queue": entry,
+                    "provider": provider_for_queue,
+                    "label": label,
+                    "dateLabel": date_label,
+                })
         joined_ids = {str(item["queue"]["providerId"]) for item in my_queues}
         view = request.args.get("view", "customer")
         if view not in {"customer", "provider", "admin"}:
@@ -1557,6 +1606,7 @@ def create_app(test_config=None):
             providers=providers,
             my_queues=my_queues,
             reviewable_visits=reviewable_visits,
+            queue_history=queue_history,
             joined_ids=joined_ids,
             view=view,
             provider=provider,

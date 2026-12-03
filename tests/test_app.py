@@ -1197,6 +1197,41 @@ class ApiTests(unittest.TestCase):
         self.assertIn(b'data-view="provider"', provider_nav.group(0))
         self.assertIn(b">Provider</button>", provider_nav.group(0))
 
+    def test_my_queues_filters_cover_active_completed_removed_dequeued(self):
+        owner = self.create_account("provider", "buckets-owner@example.com")
+        provider_id = str(owner["providerId"])
+        self.create_account("customer", "buckets-customer@example.com")
+
+        def join_and_act(action_body):
+            self.relogin("buckets-customer@example.com")
+            joined = self.client.post("/api/queues", json={"providerId": int(provider_id)})
+            self.assertEqual(joined.status_code, 201, joined.get_data(as_text=True))
+            visit_id = joined.json["queue"]["id"]
+            if action_body is None:
+                return
+            self.client.post("/logout")
+            self.relogin("buckets-owner@example.com")
+            for body in action_body:
+                acted = self.client.patch(
+                    f"/api/providers/{provider_id}/queues/{visit_id}", json=body
+                )
+                self.assertEqual(acted.status_code, 200, acted.get_data(as_text=True))
+            self.client.post("/logout")
+
+        join_and_act([{"action": "serve"}, {"action": "complete"}])
+        join_and_act([{"action": "remove", "reason": "removed"}])
+        join_and_act([{"action": "remove", "reason": "no_show"}])
+        join_and_act(None)  # stays active
+
+        self.relogin("buckets-customer@example.com")
+        home = self.client.get("/")
+        for bucket in (b"active", b"completed", b"removed", b"dequeued"):
+            self.assertIn(b'data-my-queue-filter="' + bucket + b'"', home.data)
+            self.assertIn(b'data-my-queue-bucket="' + bucket + b'"', home.data)
+        self.assertIn(b"VISIT COMPLETED", home.data)
+        self.assertIn(b"REMOVED BY THE SHOP", home.data)
+        self.assertIn(b"DEQUEUED (NO-SHOW)", home.data)
+
     def test_my_queues_is_a_section_title_not_a_header_shortcut(self):
         owner = self.create_account("provider", "title-owner@example.com")
         provider_id = str(owner["providerId"])
@@ -2665,7 +2700,8 @@ class ApiTests(unittest.TestCase):
         self.client.post("/logout")
 
         # The prompt sits behind the Rate & review tab, and dismissing it
-        # removes it (and the tab) from the home page for good.
+        # removes the prompt for good; the (now permanent) tab bar stays and
+        # the reviews tab falls back to its empty state.
         self.relogin("dismiss-customer@example.com")
         home = self.client.get("/")
         self.assertIn(b"data-customer-tab", home.data)
@@ -2675,7 +2711,25 @@ class ApiTests(unittest.TestCase):
         self.assertTrue(self.store.get("queues", visit_id)["reviewDismissed"])
         home = self.client.get("/")
         self.assertNotIn(b"data-review-panel", home.data)
-        self.assertNotIn(b"data-customer-tab", home.data)
+        self.assertIn(b"data-customer-tab", home.data)
+        self.assertIn(b"data-reviews-empty", home.data)
+
+    def test_customer_tabs_are_permanent_for_customers_only(self):
+        # Anonymous visitors get no tab bar.
+        self.assertNotIn(b"data-customer-tab", self.client.get("/").data)
+        # A brand-new customer with no queues and no visits to rate still
+        # sees all three tabs, with empty states behind My queues and
+        # Rate & review.
+        self.create_account("customer", "tabs-customer@example.com")
+        self.relogin("tabs-customer@example.com")
+        home = self.client.get("/")
+        self.assertIn(b'data-customer-tab="discover"', home.data)
+        self.assertIn(b'data-customer-tab="queues"', home.data)
+        self.assertIn(b'data-customer-tab="reviews"', home.data)
+        self.assertIn(b'data-customer-panel="queues"', home.data)
+        self.assertIn(b'data-my-queue-empty="active"', home.data)
+        self.assertIn(b"data-reviews-empty", home.data)
+        self.assertNotIn(b"data-review-count>(", home.data)
 
     def contact_csrf(self):
         page = self.client.get("/contact")

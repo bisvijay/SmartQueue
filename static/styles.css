@@ -451,6 +451,8 @@ h1, h2, h3, p { margin-top: 0; }
 .report-table td:first-child { font-weight: 600; color: var(--ink); }
 .my-queue-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
 .my-queue-title { font-family: var(--display); font-size: 22px; font-weight: 800; letter-spacing: -.5px; color: var(--green-dark); margin: 0; }
+.my-queue-filters { margin: 0 0 14px; flex-wrap: wrap; }
+[data-customer-panel][hidden], #my-queue [hidden], #visit-reviews [hidden] { display: none; }
 .dashboard-footer-links { margin-top: 10px; font-size: 11px; }
 .dashboard-footer-links a { color: var(--muted); }
 .admin-provider-list { padding: 22px; }

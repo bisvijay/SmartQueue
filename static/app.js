@@ -244,6 +244,25 @@
     document.querySelectorAll("[data-customer-tab]").forEach((button) => {
       button.addEventListener("click", () => selectCustomerTab(button.dataset.customerTab));
     });
+    const myQueueFilterButtons = document.querySelectorAll("[data-my-queue-filter]");
+    if (myQueueFilterButtons.length) {
+      const selectMyQueueFilter = (name) => {
+        myQueueFilterButtons.forEach((button) => {
+          button.classList.toggle("is-selected", button.dataset.myQueueFilter === name);
+        });
+        document.querySelectorAll("[data-my-queue-bucket]").forEach((item) => {
+          item.hidden = item.dataset.myQueueBucket !== name;
+        });
+        document.querySelectorAll("[data-my-queue-empty]").forEach((empty) => {
+          const bucket = empty.dataset.myQueueEmpty;
+          const hasItems = Boolean(document.querySelector(`[data-my-queue-bucket="${bucket}"]`));
+          empty.hidden = bucket !== name || hasItems;
+        });
+      };
+      myQueueFilterButtons.forEach((button) => {
+        button.addEventListener("click", () => selectMyQueueFilter(button.dataset.myQueueFilter));
+      });
+    }
     document.querySelectorAll("[data-dismiss-review]").forEach((button) => {
       button.addEventListener("click", async () => {
         const panel = button.closest("[data-review-panel]");
@@ -255,12 +274,11 @@
         }
         panel.remove();
         const remaining = document.querySelectorAll("[data-review-panel]").length;
+        const badge = document.querySelector("[data-review-count]");
+        if (badge) badge.textContent = remaining ? `(${remaining})` : "";
         if (!remaining) {
-          document.querySelector(".customer-tabs")?.remove();
-          selectCustomerTab("discover");
-        } else {
-          const badge = document.querySelector("[data-review-count]");
-          if (badge) badge.textContent = `(${remaining})`;
+          const empty = document.querySelector("[data-reviews-empty]");
+          if (empty) empty.hidden = false;
         }
       });
     });
