@@ -58,9 +58,6 @@
           </nav>
           <div class="header-actions">
             <span class="header-pickers"></span>
-            {% if my_queues and view == 'customer' %}
-            <a class="queue-shortcut" href="#my-queue"><span class="queue-dot"></span>My queues</a>
-            {% endif %}
             {% if current_user %}
             <span class="signed-in-chip">
               <span class="signed-in-avatar">{% set name_parts = (current_user.name or "").split() %}{{ ((name_parts[0][:1] if name_parts else "?") ~ (name_parts[1][:1] if name_parts|length > 1 else ""))|upper }}</span>
@@ -141,7 +138,7 @@
 
           {% if my_queues %}
           <div id="my-queue" data-customer-panel="discover">
-          <div class="my-queue-actions"><button class="button button-outline" id="refresh-my-queue" type="button">Refresh</button></div>
+          <div class="my-queue-actions"><h2 class="my-queue-title">My queues</h2><button class="button button-outline" id="refresh-my-queue" type="button">Refresh</button></div>
           {% for item in my_queues %}
           {% set queue = item.queue %}
           {% set joined = item.provider %}

@@ -1197,6 +1197,17 @@ class ApiTests(unittest.TestCase):
         self.assertIn(b'data-view="provider"', provider_nav.group(0))
         self.assertIn(b">Provider</button>", provider_nav.group(0))
 
+    def test_my_queues_is_a_section_title_not_a_header_shortcut(self):
+        owner = self.create_account("provider", "title-owner@example.com")
+        provider_id = str(owner["providerId"])
+        self.create_account("customer", "title-customer@example.com")
+        self.relogin("title-customer@example.com")
+        joined = self.client.post("/api/queues", json={"providerId": int(provider_id)})
+        self.assertEqual(joined.status_code, 201, joined.get_data(as_text=True))
+        home = self.client.get("/")
+        self.assertIn(b'class="my-queue-title">My queues</h2>', home.data)
+        self.assertNotIn(b"queue-shortcut", home.data)
+
     def test_register_role_can_be_preselected_from_query(self):
         page = self.client.get("/register?role=provider")
         self.assertEqual(page.status_code, 200)
