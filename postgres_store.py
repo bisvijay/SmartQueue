@@ -790,6 +790,39 @@ class PostgresStore:
         with self._connection() as connection:
             connection.execute(f"DELETE FROM {table} WHERE id = %s", (_uuid(record_id),))
 
+    def delete_provider(self, provider_id):
+        """Remove a provider and everything that belongs to it. Most
+        child tables reference providers with ON DELETE RESTRICT, so
+        they are cleared first, in dependency order; provider_photos
+        and customer_reviews would cascade but are deleted explicitly
+        too (and skipped when their migration has not run yet). Owner
+        accounts are unlinked by the caller, not deleted. Returns False
+        when the provider does not exist."""
+        provider_uuid = _uuid(provider_id)
+        with self._connection() as connection:
+            connection.execute(
+                "DELETE FROM queue_events WHERE visit_id IN "
+                "(SELECT id FROM queue_visits WHERE provider_id = %s)",
+                (provider_uuid,),
+            )
+            existing = {
+                row["table_name"]
+                for row in connection.execute(
+                    "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'"
+                ).fetchall()
+            }
+            for table in (
+                "queue_visits", "daily_queue_metrics", "provider_reviews",
+                "provider_favorites", "provider_services", "provider_hours",
+                "provider_hour_exceptions", "customer_reviews", "provider_photos",
+            ):
+                if table in existing:
+                    connection.execute(f"DELETE FROM {table} WHERE provider_id = %s", (provider_uuid,))
+            deleted = connection.execute(
+                "DELETE FROM providers WHERE id = %s RETURNING id", (provider_uuid,)
+            ).fetchone()
+            return deleted is not None
+
     def export_all(self, collection):
         return [self.get(collection, item["id"]) for item in self.list(collection)]
 

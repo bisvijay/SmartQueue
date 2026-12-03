@@ -529,8 +529,15 @@
           <script type="application/json" id="provider-categories-data">{{ provider_categories|list|tojson }}</script>
           <div class="dashboard-card-heading"><div><p class="eyebrow">MODERATION QUEUE</p><h2>Provider listings</h2></div></div>
           {% if admin_providers %}
+          <div class="admin-approval-filters" role="group" aria-label="Filter provider listings">
+            <button class="queue-filter" type="button" data-approval-filter="pending">Needs attention <span>({{ admin_providers|selectattr('approvalStatus', 'equalto', 'pending')|list|length }})</span></button>
+            <button class="queue-filter" type="button" data-approval-filter="approved">Approved <span>({{ admin_providers|selectattr('approvalStatus', 'equalto', 'approved')|list|length }})</span></button>
+            <button class="queue-filter" type="button" data-approval-filter="rejected">Rejected <span>({{ admin_providers|selectattr('approvalStatus', 'equalto', 'rejected')|list|length }})</span></button>
+            <button class="queue-filter" type="button" data-approval-filter="all">All <span>({{ admin_providers|length }})</span></button>
+          </div>
+          <p data-approval-filter-empty hidden>No listings match this filter.</p>
           {% for provider in admin_providers %}
-          <article class="admin-approval-row" data-admin-provider-id="{{ provider.id }}">
+          <article class="admin-approval-row" data-admin-provider-id="{{ provider.id }}" data-approval-status="{{ provider.approvalStatus }}">
             <div class="admin-approval-details">
               <div class="customer-cell"><span class="admin-provider-icon {{ provider.accent }}">{{ provider.icon }}</span><span><strong>{{ provider.name }}</strong><small>{{ provider.category }} · {{ provider.address }}</small></span></div>
               <p>{{ provider.description or 'No tagline provided.' }}</p>
@@ -545,6 +552,7 @@
                 <button class="button button-dark admin-approval-action" type="button" data-action="approve" {% if provider.approvalStatus == 'approved' %}disabled{% endif %}>Approve</button>
                 <button class="button button-outline admin-approval-action" type="button" data-action="reject" {% if provider.approvalStatus == 'rejected' %}disabled{% endif %}>Reject</button>
                 <button class="button button-outline" type="button" data-admin-manage aria-expanded="false">Manage</button>
+                <button class="button button-outline admin-provider-delete" type="button">Delete</button>
               </div>
               <label class="ads-permission-toggle"><input type="checkbox" data-ads-permission {% if provider.adsEnabled != false %}checked{% endif %} /> Allow Advertisements</label>
             </div>

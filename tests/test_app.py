@@ -1179,6 +1179,94 @@ class ApiTests(unittest.TestCase):
         self.assertIn(b"data-admin-manage-panel", admin_page.data)
         self.assertIn(b"provider-locations-data", admin_page.data)
 
+    def test_admin_approvals_have_status_filter_markup(self):
+        owner = self.create_account("provider", "filterable@example.com")
+        provider_id = str(owner["providerId"])
+        provider = self.store.get("providers", provider_id)
+        provider["approvalStatus"] = "pending"
+        self.store.put("providers", provider_id, provider, provider)
+        self.login_admin()
+        admin_page = self.client.get("/?view=admin")
+        for marker in (
+            b'data-approval-filter="pending"',
+            b'data-approval-filter="approved"',
+            b'data-approval-filter="rejected"',
+            b'data-approval-filter="all"',
+            b"Needs attention",
+            b'data-approval-status="pending"',
+            b"admin-provider-delete",
+            b"data-approval-filter-empty",
+        ):
+            self.assertIn(marker, admin_page.data)
+
+    def test_admin_can_delete_provider_and_related_data(self):
+        owner = self.create_account("provider", "deletable@example.com")
+        provider_id = str(owner["providerId"])
+        owner_id = str(owner["id"])
+        self.create_account("customer", "deletable-customer@example.com")
+        self.relogin("deletable-customer@example.com")
+        joined = self.client.post("/api/queues", json={"providerId": int(provider_id)})
+        self.assertEqual(joined.status_code, 201, joined.get_data(as_text=True))
+
+        # Non-admins cannot delete providers.
+        self.assertEqual(self.client.delete(f"/api/admin/providers/{provider_id}").status_code, 403)
+        self.assertIsNotNone(self.store.get("providers", provider_id))
+
+        self.login_admin()
+        deleted = self.client.delete(f"/api/admin/providers/{provider_id}")
+        self.assertEqual(deleted.status_code, 200, deleted.get_data(as_text=True))
+        self.assertIsNone(self.store.get("providers", provider_id))
+        remaining_queues = [
+            entry for entry in self.store.export_all("queues")
+            if str(entry.get("providerId")) == provider_id
+        ]
+        self.assertEqual(remaining_queues, [])
+        self.assertEqual(self.client.get(f"/api/admin/providers/{provider_id}").status_code, 404)
+        # The owner account survives but is unlinked from the listing.
+        owner_record = self.store.get("users", owner_id)
+        self.assertIsNotNone(owner_record)
+        self.assertIsNone(owner_record.get("providerId"))
+        # Deleting again is a clean 404.
+        self.assertEqual(self.client.delete(f"/api/admin/providers/{provider_id}").status_code, 404)
+
+    def test_admin_can_replace_and_remove_provider_photo(self):
+        owner = self.create_account("provider", "admin-photo@example.com")
+        provider_id = str(owner["providerId"])
+
+        image_buffer = BytesIO()
+        Image.new("RGB", (40, 30), color=(40, 100, 60)).save(image_buffer, format="PNG")
+        image_buffer.seek(0)
+        # Non-admins cannot touch provider photos through the admin API.
+        self.assertEqual(
+            self.client.post(
+                f"/api/admin/providers/{provider_id}/photo",
+                data={"photo": (image_buffer, "business.png", "image/png")},
+                content_type="multipart/form-data",
+            ).status_code,
+            403,
+        )
+
+        self.login_admin()
+        image_buffer = BytesIO()
+        Image.new("RGB", (40, 30), color=(40, 100, 60)).save(image_buffer, format="PNG")
+        image_buffer.seek(0)
+        uploaded = self.client.post(
+            f"/api/admin/providers/{provider_id}/photo",
+            data={"photo": (image_buffer, "business.png", "image/png")},
+            content_type="multipart/form-data",
+        )
+        self.assertEqual(uploaded.status_code, 200, uploaded.get_data(as_text=True))
+        photo_id = uploaded.json["provider"]["photoId"]
+        self.assertEqual(self.store.get("providers", provider_id)["photoId"], photo_id)
+        self.assertEqual(self.client.get(f"/media/providers/{photo_id}").status_code, 200)
+
+        removed = self.client.delete(f"/api/admin/providers/{provider_id}/photo")
+        self.assertEqual(removed.status_code, 200, removed.get_data(as_text=True))
+        self.assertNotIn("photoId", self.store.get("providers", provider_id))
+        self.assertEqual(self.client.get(f"/media/providers/{photo_id}").status_code, 404)
+
+        self.assertEqual(self.client.post("/api/admin/providers/999999/photo", data={}, content_type="multipart/form-data").status_code, 404)
+
     def test_provider_dashboard_has_copy_and_share_queue_link(self):
         owner = self.create_account("provider", "share-link@example.com")
         provider_id = str(owner["providerId"])

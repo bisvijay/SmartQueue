@@ -2641,26 +2641,34 @@ def create_app(test_config=None):
             store.create("provider_reviews", event["id"], event, event)
             return jsonify(provider=provider)
 
-    @app.post("/api/providers/<provider_id>/photo")
-    def update_provider_photo(provider_id):
+    def replace_provider_photo(provider_id):
+        """Validate the uploaded listing photo and swap it in, deleting
+        the previous photo. Shared by the owner endpoint and the admin
+        endpoint; callers check access before calling."""
         image_contents, image_error = process_photo(request.files.get("photo"))
         if image_error:
             raise ApiError(400, image_error)
         if not image_contents:
             raise ApiError(400, "Choose a JPEG, PNG, or WebP listing photo.")
-        _, provider = require_owned_provider(provider_id)
         photo_id = f"{uuid.uuid4().hex}.jpg"
         save_provider_photo(provider_id, photo_id, image_contents)
         previous_photo_id = None
         with store.transaction():
             store.lock_providers([provider_id])
-            _, provider = require_owned_provider(provider_id)
+            provider = store.get("providers", provider_id)
+            if provider is None:
+                raise ApiError(404, "Provider not found.")
             previous_photo_id = provider.get("photoId")
             provider["photoId"] = photo_id
             store.put("providers", str(provider["id"]), provider, provider)
         if isinstance(previous_photo_id, str) and previous_photo_id != photo_id and re.fullmatch(r"[a-f0-9]{32}\.jpg", previous_photo_id):
             delete_provider_photo(previous_photo_id)
-        return jsonify(provider=provider)
+        return provider
+
+    @app.post("/api/providers/<provider_id>/photo")
+    def update_provider_photo(provider_id):
+        _, provider = require_owned_provider(provider_id)
+        return jsonify(provider=replace_provider_photo(str(provider["id"])))
 
     PROVIDER_UPDATE_FIELDS = {
         "status", "name", "category", "address", "country", "state", "city", "postalCode", "description", "services", "hours",
@@ -2867,6 +2875,50 @@ def create_app(test_config=None):
             store.put("providers", str(provider["id"]), provider, provider)
             log.info("provider.admin_update provider=%s fields=%s", provider["id"], ",".join(sorted(body)))
             return jsonify(provider=provider_with_contact(provider))
+
+    @app.delete("/api/admin/providers/<provider_id>")
+    def admin_delete_provider(provider_id):
+        require_admin()
+        provider = store.get("providers", provider_id)
+        if provider is None:
+            raise ApiError(404, "Provider not found.")
+        photo_id = provider.get("photoId")
+        owner_id = provider.get("ownerId")
+        with store.transaction():
+            store.delete_provider(str(provider["id"]))
+            if owner_id:
+                owner = store.get("users", str(owner_id))
+                if owner is not None and str(owner.get("providerId") or "") == str(provider["id"]):
+                    owner["providerId"] = None
+                    index_entry = {key: value for key, value in owner.items() if key != "passwordHash"}
+                    store.put("users", str(owner["id"]), owner, index_entry)
+        if isinstance(photo_id, str) and re.fullmatch(r"[a-f0-9]{32}\.jpg", photo_id):
+            delete_provider_photo(photo_id)
+        log.info("provider.deleted provider=%s by=admin", provider["id"])
+        return jsonify(ok=True)
+
+    @app.post("/api/admin/providers/<provider_id>/photo")
+    def admin_update_provider_photo(provider_id):
+        require_admin()
+        provider = store.get("providers", provider_id)
+        if provider is None:
+            raise ApiError(404, "Provider not found.")
+        return jsonify(provider=provider_with_contact(replace_provider_photo(str(provider["id"]))))
+
+    @app.delete("/api/admin/providers/<provider_id>/photo")
+    def admin_remove_provider_photo(provider_id):
+        require_admin()
+        previous_photo_id = None
+        with store.transaction():
+            store.lock_providers([provider_id])
+            provider = store.get("providers", provider_id)
+            if provider is None:
+                raise ApiError(404, "Provider not found.")
+            previous_photo_id = provider.pop("photoId", None)
+            store.put("providers", str(provider["id"]), provider, provider)
+        if isinstance(previous_photo_id, str) and re.fullmatch(r"[a-f0-9]{32}\.jpg", previous_photo_id):
+            delete_provider_photo(previous_photo_id)
+        return jsonify(provider=provider_with_contact(provider))
 
     @app.get("/api/admin/providers/<provider_id>/queues")
     def admin_provider_queues(provider_id):

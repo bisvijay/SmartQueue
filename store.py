@@ -121,6 +121,39 @@ class FileStore:
             index = [item for item in index if str(item.get("id")) != record_id]
             self._write_json(self._collection_dir(collection) / "_index.json", index)
 
+    def delete_provider(self, provider_id):
+        """Remove a provider and everything that belongs to it: queue
+        visits, approval history, photos, customer reviews, and any
+        customer favorites pointing at it. Owner accounts are unlinked
+        (providerId cleared), not deleted. Returns False when the
+        provider does not exist."""
+        provider_id = str(provider_id)
+        with self._lock:
+            if self.get("providers", provider_id) is None:
+                return False
+            for collection in ("queues", "provider_reviews", "provider_photos", "customer_reviews"):
+                for item in self.list(collection):
+                    record = self.get(collection, item["id"])
+                    if record and str(record.get("providerId")) == provider_id:
+                        self.delete(collection, item["id"])
+            for item in self.list("users"):
+                record = self.get("users", item["id"])
+                if not record:
+                    continue
+                changed = False
+                favorites = record.get("favoriteProviderIds")
+                if isinstance(favorites, list) and provider_id in [str(fav) for fav in favorites]:
+                    record["favoriteProviderIds"] = [fav for fav in favorites if str(fav) != provider_id]
+                    changed = True
+                if str(record.get("providerId") or "") == provider_id:
+                    record["providerId"] = None
+                    changed = True
+                if changed:
+                    index_entry = {key: value for key, value in record.items() if key != "passwordHash"}
+                    self.put("users", record["id"], record, index_entry)
+            self.delete("providers", provider_id)
+            return True
+
     def get_config(self, relative_path):
         with self._lock:
             return self._read_json(self._config_path(relative_path))

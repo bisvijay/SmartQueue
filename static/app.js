@@ -1419,6 +1419,79 @@
         }
       });
 
+      manageAppendText(panel, "h3", "Listing photo");
+      const photoWrap = document.createElement("div");
+      photoWrap.className = "admin-manage-photo";
+      const photoImg = document.createElement("img");
+      photoImg.className = "admin-manage-photo-img";
+      photoImg.alt = "";
+      const photoEmpty = document.createElement("p");
+      photoEmpty.textContent = "No photo yet.";
+      const photoInput = document.createElement("input");
+      photoInput.type = "file";
+      photoInput.accept = "image/*";
+      const photoActions = document.createElement("div");
+      photoActions.className = "provider-share-actions";
+      const uploadButton = document.createElement("button");
+      uploadButton.type = "button";
+      uploadButton.className = "button button-dark";
+      uploadButton.textContent = "Upload new photo";
+      const removePhotoButton = document.createElement("button");
+      removePhotoButton.type = "button";
+      removePhotoButton.className = "button button-outline";
+      removePhotoButton.textContent = "Remove photo";
+      photoActions.append(uploadButton, removePhotoButton);
+      photoWrap.append(photoImg, photoEmpty, photoInput, photoActions);
+      panel.append(photoWrap);
+      const syncPhoto = () => {
+        const hasPhoto = Boolean(provider.photoId);
+        photoImg.hidden = !hasPhoto;
+        if (hasPhoto) photoImg.src = `/media/providers/${provider.photoId}`;
+        photoEmpty.hidden = hasPhoto;
+        removePhotoButton.hidden = !hasPhoto;
+      };
+      syncPhoto();
+      uploadButton.addEventListener("click", async () => {
+        const file = photoInput.files?.[0];
+        if (!file) {
+          showError("Choose a photo file first.");
+          return;
+        }
+        uploadButton.disabled = true;
+        try {
+          const formData = new FormData();
+          formData.append("photo", file);
+          const csrfToken = document.querySelector('meta[name="csrf-token"]')?.content;
+          const response = await fetch(`/api/admin/providers/${encodeURIComponent(providerId)}/photo`, {
+            method: "POST",
+            headers: csrfToken ? { "X-CSRF-Token": csrfToken } : {},
+            body: formData,
+          });
+          const body = await response.json();
+          if (!response.ok) throw new Error(body.error || `Request failed (${response.status}).`);
+          provider.photoId = body.provider.photoId;
+          photoInput.value = "";
+          syncPhoto();
+        } catch (error) {
+          showError(error.message);
+        } finally {
+          uploadButton.disabled = false;
+        }
+      });
+      removePhotoButton.addEventListener("click", async () => {
+        if (!window.confirm("Remove this listing photo?")) return;
+        removePhotoButton.disabled = true;
+        try {
+          await api(`/api/admin/providers/${encodeURIComponent(providerId)}/photo`, { method: "DELETE" });
+          provider.photoId = null;
+          syncPhoto();
+        } catch (error) {
+          showError(error.message);
+        } finally {
+          removePhotoButton.disabled = false;
+        }
+      });
+
       manageAppendText(panel, "h3", "Queue & visits");
       const filters = document.createElement("div");
       filters.className = "admin-visits-filters";
@@ -1440,6 +1513,34 @@
       list.dataset.adminVisitsList = "";
       panel.append(filters, list);
     }
+    const approvalFilterButtons = [...adminDashboard.querySelectorAll("[data-approval-filter]")];
+    const approvalFilterEmpty = adminDashboard.querySelector("[data-approval-filter-empty]");
+    let currentApprovalFilter = "pending";
+    try {
+      currentApprovalFilter = window.localStorage.getItem("smartqueue.adminApprovalFilter") || "pending";
+    } catch (error) {
+      /* storage unavailable; fall back to the default filter */
+    }
+    function applyApprovalFilter(name) {
+      currentApprovalFilter = name;
+      try {
+        window.localStorage.setItem("smartqueue.adminApprovalFilter", name);
+      } catch (error) {
+        /* storage unavailable; the filter still applies to this view */
+      }
+      approvalFilterButtons.forEach((button) => button.classList.toggle("is-selected", button.dataset.approvalFilter === name));
+      let visible = 0;
+      adminDashboard.querySelectorAll("[data-approval-status]").forEach((row) => {
+        const show = name === "all" || row.dataset.approvalStatus === name;
+        row.hidden = !show;
+        if (show) visible += 1;
+      });
+      if (approvalFilterEmpty) approvalFilterEmpty.hidden = visible !== 0;
+    }
+    approvalFilterButtons.forEach((button) => {
+      button.addEventListener("click", () => applyApprovalFilter(button.dataset.approvalFilter));
+    });
+    if (approvalFilterButtons.length) applyApprovalFilter(currentApprovalFilter);
     adminDashboard.querySelectorAll("[data-admin-manage]").forEach((button) => {
       button.addEventListener("click", async () => {
         const row = button.closest("[data-admin-provider-id]");
@@ -1462,6 +1563,22 @@
       });
     });
     adminDashboard.addEventListener("click", async (event) => {
+      const deleteButton = event.target.closest(".admin-provider-delete");
+      if (deleteButton) {
+        const row = deleteButton.closest("[data-admin-provider-id]");
+        const providerName = row.querySelector(".customer-cell strong")?.textContent || "this provider";
+        if (!window.confirm(`Delete ${providerName} permanently? This removes the listing, its queue history, reviews and photos. This cannot be undone.`)) return;
+        deleteButton.disabled = true;
+        try {
+          await api(`/api/admin/providers/${encodeURIComponent(row.dataset.adminProviderId)}`, { method: "DELETE" });
+          row.remove();
+          applyApprovalFilter(currentApprovalFilter);
+        } catch (error) {
+          deleteButton.disabled = false;
+          showError(error.message);
+        }
+        return;
+      }
       const approvalButton = event.target.closest(".admin-approval-action");
       if (approvalButton) {
         const row = approvalButton.closest("[data-admin-provider-id]");
