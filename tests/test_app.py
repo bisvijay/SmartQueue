@@ -2727,6 +2727,17 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(admin_page.status_code, 200)
         self.assertIn(b'href="/?view=admin"', admin_page.data)
 
+    def test_leave_queue_is_a_full_button_on_waiting_cards(self):
+        owner = self.create_account("provider", "leavebtn-owner@example.com")
+        provider_id = str(owner["providerId"])
+        self.create_account("customer", "leavebtn-customer@example.com")
+        self.relogin("leavebtn-customer@example.com")
+        joined = self.client.post("/api/queues", json={"providerId": int(provider_id)})
+        self.assertEqual(joined.status_code, 201, joined.get_data(as_text=True))
+        home = self.client.get("/")
+        self.assertIn(b'class="button button-dark leave-queue"', home.data)
+        self.assertNotIn(b"text-button leave-queue", home.data)
+
     def test_customer_can_complete_own_serving_visit(self):
         owner = self.create_account("provider", "selfcomplete-owner@example.com")
         provider_id = str(owner["providerId"])
