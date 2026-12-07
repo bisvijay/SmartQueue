@@ -1198,6 +1198,70 @@ class ApiTests(unittest.TestCase):
         self.assertIn(b'data-view="provider"', provider_nav.group(0))
         self.assertIn(b">Provider</button>", provider_nav.group(0))
 
+    def test_add_business_requires_sign_in(self):
+        response = self.client.get("/add-business")
+        self.assertEqual(response.status_code, 302)
+        self.assertIn("/login", response.headers["Location"])
+
+    def test_customer_can_add_business_and_use_provider_dashboard(self):
+        customer = self.create_account("customer", "dual-customer@example.com")
+        self.relogin("dual-customer@example.com")
+        # The nav sends a signed-in customer without a listing to add one.
+        home = self.client.get("/")
+        nav = re.search(rb'<nav class="main-nav".*?</nav>', home.data, re.DOTALL)
+        self.assertIn(b'href="/add-business"', nav.group(0))
+        form_page = self.client.get("/add-business")
+        self.assertEqual(form_page.status_code, 200)
+        self.assertIn(b"Business name", form_page.data)
+        # Invalid details come back as errors and create nothing.
+        invalid = self.client.post("/add-business", data={
+            "business_name": "", "category": "Nope", "address": "", "country": "India",
+            "state": "Bihar", "city": "", "postal_code": "123", "services": "",
+        })
+        self.assertEqual(invalid.status_code, 400)
+        self.assertEqual(
+            [p for p in self.store.list("providers") if p.get("ownerId") == customer["id"]],
+            [],
+        )
+        created = self.client.post("/add-business", data={
+            "business_name": "Dual Cuts", "category": "Salon", "address": "12 MG Road",
+            "country": "India", "state": "Bihar", "city": "Bettiah", "postal_code": "845438",
+            "services": "Haircut, Shave",
+        })
+        self.assertEqual(created.status_code, 303)
+        account = self.store.get("users", customer["id"])
+        provider_id = str(account["providerId"])
+        provider = self.store.get("providers", provider_id)
+        self.assertEqual(provider["name"], "Dual Cuts")
+        self.assertEqual(provider["approvalStatus"], "pending")
+        self.assertEqual(provider["contactEmail"], "dual-customer@example.com")
+        # The new owner reaches the provider dashboard, and the add-business
+        # page now sends them there instead of offering a second listing.
+        dashboard = self.client.get("/?view=provider")
+        self.assertEqual(dashboard.status_code, 200)
+        self.assertIn(b"Dual Cuts", dashboard.data)
+        again = self.client.get("/add-business")
+        self.assertEqual(again.status_code, 302)
+        self.assertIn("view=provider", again.headers["Location"])
+
+    def test_provider_can_join_another_business_queue(self):
+        owner = self.create_account("provider", "host-shop@example.com")
+        host_id = str(owner["providerId"])
+        provider = self.store.get("providers", host_id)
+        provider["approvalStatus"] = "approved"
+        self.store.put("providers", host_id, provider, provider)
+        self.create_account("provider", "guest-shop@example.com")
+        self.relogin("guest-shop@example.com")
+        joined = self.client.post("/api/queues", json={"providerId": host_id})
+        self.assertEqual(joined.status_code, 201, joined.get_data(as_text=True))
+        current = self.client.get("/api/queues/current")
+        self.assertEqual(current.status_code, 200)
+        self.assertEqual(len(current.get_json()["queues"]), 1)
+        # A provider account also gets the customer sections on the home page.
+        home = self.client.get("/")
+        self.assertIn(b"data-customer-tab", home.data)
+        self.assertIn(b"My queues", home.data)
+
     def test_my_queues_filters_cover_active_completed_removed_dequeued(self):
         owner = self.create_account("provider", "buckets-owner@example.com")
         provider_id = str(owner["providerId"])

@@ -50,8 +50,10 @@
             <button class="nav-link {% if view == 'customer' %}active{% endif %}" data-view="customer">Discover</button>
             <a class="nav-link" href="{{ url_for('how_to_use') }}">How to use</a>
             <a class="nav-link" href="{{ url_for('contact') }}">Contact us</a>
-            {% if current_user and current_user.role == 'provider' %}
+            {% if current_user and current_user.providerId %}
             <button class="nav-link {% if view == 'provider' %}active{% endif %}" data-view="provider">Provider</button>
+            {% elif current_user %}
+            <a class="nav-link" href="{{ url_for('add_business') }}">Provider</a>
             {% else %}
             <a class="nav-link" href="{{ url_for('how_to_use') }}?for=providers">Provider</a>
             {% endif %}
@@ -122,7 +124,7 @@
             </label>
             <button class="search-submit" aria-label="Show search results" id="search-submit">→</button>
           </div>
-          {% if current_user and current_user.role == 'customer' %}
+          {% if current_user %}
           <div class="queue-filters customer-tabs" role="tablist" aria-label="Home sections">
             <button class="queue-filter is-selected" type="button" role="tab" aria-selected="true" data-customer-tab="discover">Discover</button>
             <button class="queue-filter" type="button" role="tab" aria-selected="false" data-customer-tab="queues">My queues</button>
@@ -133,13 +135,13 @@
             {% for label, icon in [('All services', '✳'), ('Salon', '✂'), ('Healthcare', '✚'), ('Food & drink', '☕'), ('Government', '⌂')] %}
             <button class="category-chip {% if loop.first %}selected{% endif %}" data-category="{{ label }}" aria-pressed="{{ 'true' if loop.first else 'false' }}"><span aria-hidden="true">{{ icon }}</span>{{ label }}</button>
             {% endfor %}
-            {% if current_user and current_user.role == 'customer' %}
+            {% if current_user %}
             <button class="category-chip" data-category="Favorites" aria-pressed="false"><span aria-hidden="true">♥</span>Favorites</button>
             {% endif %}
             <span class="results-location">Showing places near <strong id="location-label">all locations</strong></span>
           </div>
 
-          {% if current_user and current_user.role == 'customer' %}
+          {% if current_user %}
           <div id="my-queue" data-customer-panel="queues" hidden>
           <div class="my-queue-actions"><h2 class="my-queue-title">My queues</h2>{% if my_queues %}<button class="button button-outline" id="refresh-my-queue" type="button">Refresh</button>{% endif %}</div>
           <div class="queue-filters my-queue-filters" role="group" aria-label="Filter my queues">
@@ -185,7 +187,7 @@
           </div>
           {% endif %}
 
-          {% if current_user and current_user.role == 'customer' %}
+          {% if current_user %}
           <div id="visit-reviews" data-customer-panel="reviews" hidden>
           {% for item in reviewable_visits %}
           <section class="my-queue panel review-panel" data-review-panel data-visit-id="{{ item.queue.id }}" data-provider-id="{{ item.provider.id }}">
@@ -251,10 +253,10 @@
                 <div class="card-footer">
                   <span class="hours">{{ provider.hours }}</span>
                   <div class="provider-card-actions">
-                    {% if current_user and current_user.role == 'customer' %}
+                    {% if current_user %}
                     <button class="favorite-button {% if provider.id|string in favorite_ids %}is-favorite{% endif %}" data-provider-id="{{ provider.id }}" data-provider-name="{{ provider.name }}" aria-label="{% if provider.id|string in favorite_ids %}Remove {{ provider.name }} from favorites{% else %}Add {{ provider.name }} to favorites{% endif %}" aria-pressed="{{ 'true' if provider.id|string in favorite_ids else 'false' }}">♥</button>
                     {% endif %}
-                    {% if current_user and current_user.role == 'customer' %}
+                    {% if current_user %}
                     <button class="button {% if provider.id|string in joined_ids %}button-joined{% else %}button-dark{% endif %} join-queue"
                       data-provider-id="{{ provider.id }}" {% if (provider.status != 'Open' or provider.queueFrozen) and provider.id|string not in joined_ids %}disabled{% endif %}>
                       {% if provider.id|string in joined_ids %}You’re in line ✓{% elif provider.queueFrozen %}Queue frozen{% elif provider.status == 'Open' %}Join queue <span aria-hidden="true">↗</span>{% else %}Queue paused{% endif %}

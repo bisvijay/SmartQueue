@@ -243,7 +243,7 @@ def create_app(test_config=None):
         }
 
     def require_owned_provider(provider_id):
-        user = require_user("provider")
+        user = require_user()
         provider = require_provider(provider_id)
         if str(provider.get("ownerId")) != user["id"]:
             raise ApiError(403, "You can only manage your own provider listing.")
@@ -1472,7 +1472,7 @@ def create_app(test_config=None):
         reviewable_visits = []
         queue_history = {"completed": [], "removed": [], "dequeued": []}
         user = current_user()
-        if user and user.get("role") == "customer":
+        if user:
             providers_by_id = {str(provider["id"]): provider for provider in all_providers}
             for entry in store.list("queues"):
                 if entry.get("customerId") != user["id"] or entry.get("status") not in {"waiting", "serving"}:
@@ -1582,8 +1582,7 @@ def create_app(test_config=None):
             user = current_user()
             if not user:
                 return redirect(url_for("login"))
-            if user.get("role") != "provider":
-                return redirect(url_for("home"))
+
             provider_id = user.get("providerId")
             provider = store.get("providers", str(provider_id)) if provider_id else None
             if not provider or str(provider.get("ownerId")) != user["id"]:
@@ -1617,7 +1616,7 @@ def create_app(test_config=None):
             provider_locations=PROVIDER_LOCATIONS,
             weekday_codes=WEEKDAY_CODES,
             provider_timezones=PROVIDER_TIMEZONES,
-            favorite_ids={str(item) for item in user.get("favoriteProviderIds", [])} if user and user.get("role") == "customer" else set(),
+            favorite_ids={str(item) for item in user.get("favoriteProviderIds", [])} if user else set(),
         )
 
     @app.get("/how-to-use")
@@ -1869,6 +1868,83 @@ def create_app(test_config=None):
         session["csrf_token"] = secrets.token_urlsafe(32)
         return redirect(url_for("home", view="admin"), code=303)
 
+    def build_provider_listing(owner_id, fields, services, contact_email, contact_phone, photo_id=None):
+        """A fresh provider listing (pending approval) for an account.
+        Shared by provider registration and the signed-in add-business flow."""
+        providers = store.list("providers")
+        provider_id = (
+            str(uuid.uuid4())
+            if app.config["POSTGRES_ENABLED"]
+            else str(max((int(item["id"]) for item in providers), default=0) + 1)
+        )
+        accent, icon = PROVIDER_CATEGORIES[fields["category"]]
+        provider = {
+            "id": provider_id if app.config["POSTGRES_ENABLED"] else int(provider_id),
+            "ownerId": owner_id,
+            "name": fields["business_name"],
+            "category": fields["category"],
+            "description": "",
+            "address": fields["address"],
+            "country": fields["country"],
+            "state": fields["state"],
+            "city": fields["city"],
+            "postalCode": fields["postal_code"],
+            "operationDays": [],
+            "distance": "New listing",
+            "wait": 0,
+            "people": 0,
+            "serviceDuration": 15,
+            "rating": "New",
+            "reviews": 0,
+            "status": "Open",
+            "hours": "Hours not set",
+            "timezone": DEFAULT_PROVIDER_TIMEZONE,
+            "bufferMinutes": 60,
+            "carryForwardQueue": False,
+            "staffCount": 1,
+            "privateListing": False,
+            "queueFrozen": False,
+            "accent": accent,
+            "icon": icon,
+            "services": services,
+            "contactEmail": contact_email or None,
+            "contactPhone": contact_phone or None,
+            "approvalStatus": "pending",
+            "approvalNote": "",
+        }
+        if photo_id:
+            provider["photoId"] = photo_id
+        return provider
+
+    def validate_business_fields(form):
+        """The provider-listing field rules, shared by registration and
+        add-business. Returns (errors, services)."""
+        errors = {}
+        services = parse_services(form["services"])
+        if not form["business_name"] or len(form["business_name"]) > 120:
+            errors["business_name"] = "Enter your business name (up to 120 characters)."
+        if form["category"] not in PROVIDER_CATEGORIES:
+            errors["category"] = "Choose a business category."
+        if not form["address"] or len(form["address"]) > 200:
+            errors["address"] = "Enter your business address (up to 200 characters)."
+        if form["country"] not in PROVIDER_LOCATIONS:
+            errors["country"] = "Choose your business country."
+        elif form["state"] not in PROVIDER_LOCATIONS[form["country"]]:
+            errors["state"] = "Choose the state for the selected country."
+        if not form["city"] or len(form["city"]) > 100:
+            errors["city"] = "Enter your business city (up to 100 characters)."
+        if not valid_postal_code(form["country"], form["postal_code"]):
+            errors["postal_code"] = (
+                "Enter the 6-digit PIN code for India."
+                if form["country"] == "India"
+                else "Enter the 5-digit ZIP code for the USA."
+                if form["country"] == "USA"
+                else "Enter your ZIP / PIN code (5 or 6 digits)."
+            )
+        if services is None:
+            errors["services"] = "Enter up to 20 services, each no longer than 60 characters."
+        return errors, services
+
     @app.route("/register", methods=["GET", "POST"])
     def register():
         cleanup_expired_registration_photos()
@@ -1917,28 +1993,8 @@ def create_app(test_config=None):
             errors["role"] = "Choose a customer or provider account."
         services = parse_services(form["services"])
         if form["role"] == "provider":
-            if not form["business_name"] or len(form["business_name"]) > 120:
-                errors["business_name"] = "Enter your business name (up to 120 characters)."
-            if form["category"] not in PROVIDER_CATEGORIES:
-                errors["category"] = "Choose a business category."
-            if not form["address"] or len(form["address"]) > 200:
-                errors["address"] = "Enter your business address (up to 200 characters)."
-            if form["country"] not in PROVIDER_LOCATIONS:
-                errors["country"] = "Choose your business country."
-            elif form["state"] not in PROVIDER_LOCATIONS[form["country"]]:
-                errors["state"] = "Choose the state for the selected country."
-            if not form["city"] or len(form["city"]) > 100:
-                errors["city"] = "Enter your business city (up to 100 characters)."
-            if not valid_postal_code(form["country"], form["postal_code"]):
-                errors["postal_code"] = (
-                    "Enter the 6-digit PIN code for India."
-                    if form["country"] == "India"
-                    else "Enter the 5-digit ZIP code for the USA."
-                    if form["country"] == "USA"
-                    else "Enter your ZIP / PIN code (5 or 6 digits)."
-                )
-            if services is None:
-                errors["services"] = "Enter up to 20 services, each no longer than 60 characters."
+            business_errors, services = validate_business_fields(form)
+            errors.update(business_errors)
         photo_contents, photo_error = process_photo(request.files.get("photo"))
         if photo_error:
             errors["photo"] = photo_error
@@ -1982,49 +2038,9 @@ def create_app(test_config=None):
             photo_id = f"{uuid.uuid4().hex}.jpg" if photo_contents else None
 
             if form["role"] == "provider":
-                providers = store.list("providers")
-                provider_id = (
-                    str(uuid.uuid4())
-                    if app.config["POSTGRES_ENABLED"]
-                    else str(max((int(item["id"]) for item in providers), default=0) + 1)
+                provider = build_provider_listing(
+                    user_id, form, services, form["email"], normalized_phone_value, photo_id,
                 )
-                accent, icon = PROVIDER_CATEGORIES[form["category"]]
-                provider = {
-                    "id": provider_id if app.config["POSTGRES_ENABLED"] else int(provider_id),
-                    "ownerId": user_id,
-                    "name": form["business_name"],
-                    "category": form["category"],
-                    "description": "",
-                    "address": form["address"],
-                    "country": form["country"],
-                    "state": form["state"],
-                    "city": form["city"],
-                    "postalCode": form["postal_code"],
-                    "operationDays": [],
-                    "distance": "New listing",
-                    "wait": 0,
-                    "people": 0,
-                    "serviceDuration": 15,
-                    "rating": "New",
-                    "reviews": 0,
-                    "status": "Open",
-                    "hours": "Hours not set",
-                    "timezone": DEFAULT_PROVIDER_TIMEZONE,
-                    "bufferMinutes": 60,
-                    "carryForwardQueue": False,
-                    "staffCount": 1,
-                    "privateListing": False,
-                    "queueFrozen": False,
-                    "accent": accent,
-                    "icon": icon,
-                    "services": services,
-                    "contactEmail": form["email"] or None,
-                    "contactPhone": normalized_phone_value or None,
-                    "approvalStatus": "pending",
-                    "approvalNote": "",
-                }
-                if photo_id:
-                    provider["photoId"] = photo_id
                 user["providerId"] = provider["id"]
 
             if photo_id:
@@ -2075,6 +2091,55 @@ def create_app(test_config=None):
             save_provider_photo(str(provider["id"]), photo_id, photo_contents)
         clear_registration_photo_draft()
         return redirect(url_for("register", created="1"), code=303)
+
+    @app.route("/add-business", methods=["GET", "POST"])
+    def add_business():
+        user = current_user()
+        if not user:
+            return redirect(url_for("login"))
+        existing_id = user.get("providerId")
+        existing = store.get("providers", str(existing_id)) if existing_id else None
+        if existing and str(existing.get("ownerId")) == user["id"]:
+            return redirect(url_for("home", view="provider"))
+        form = {
+            key: (request.form.get(key, "") if request.method == "POST" else "")
+            for key in ("business_name", "category", "address", "country", "state", "city", "postal_code", "services")
+        }
+        if request.method == "GET":
+            form["country"] = "India"
+            return render_template(
+                "add_business.html", form=form, errors={},
+                provider_categories=PROVIDER_CATEGORIES,
+                provider_locations=PROVIDER_LOCATIONS,
+            )
+        errors, services = validate_business_fields(form)
+        if errors:
+            return render_template(
+                "add_business.html", form=form, errors=errors,
+                provider_categories=PROVIDER_CATEGORIES,
+                provider_locations=PROVIDER_LOCATIONS,
+            ), 400
+        with store.transaction():
+            # Re-check inside the transaction: a listing may have been
+            # added by a parallel request since the page loaded.
+            fresh = store.get("users", user["id"])
+            if not fresh:
+                return redirect(url_for("login"))
+            if fresh.get("providerId"):
+                return redirect(url_for("home", view="provider"))
+            provider = build_provider_listing(
+                user["id"], form, services, fresh.get("email"), fresh.get("phone"),
+            )
+            if not store.create("providers", str(provider["id"]), provider, provider):
+                raise RuntimeError("Could not create the provider listing.")
+            fresh["providerId"] = provider["id"]
+            public_account = {
+                key: value for key, value in fresh.items()
+                if key != "passwordHash"
+            }
+            store.put("users", fresh["id"], fresh, public_account)
+        log.info("business.added user=%s provider=%s", user["id"], provider["id"])
+        return redirect(url_for("home", view="provider"), code=303)
 
     @app.get("/api/providers")
     def list_providers():
@@ -2504,7 +2569,7 @@ def create_app(test_config=None):
 
     @app.get("/api/queues/current")
     def current_queue():
-        user = require_user("customer")
+        user = require_user()
         queues = [
             entry
             for entry in store.list("queues")
@@ -2567,7 +2632,7 @@ def create_app(test_config=None):
 
     @app.post("/api/providers/<provider_id>/reviews")
     def create_customer_review(provider_id):
-        user = require_user("customer")
+        user = require_user()
         body = request.get_json(silent=True)
         if not isinstance(body, dict):
             raise ApiError(400, "Request body must be a JSON object.")
@@ -2625,7 +2690,7 @@ def create_app(test_config=None):
         body = request.get_json(silent=True)
         if not isinstance(body, dict):
             raise ApiError(400, "Request body must be a JSON object.")
-        user = require_user("customer")
+        user = require_user()
         provider_id = body.get("providerId")
         if not isinstance(provider_id, (str, int)) or not CLIENT_ID.fullmatch(str(provider_id)):
             raise ApiError(400, "A valid provider ID is required.")
@@ -2699,7 +2764,7 @@ def create_app(test_config=None):
 
     @app.post("/api/queues/<queue_id>/dismiss-review")
     def dismiss_review_prompt(queue_id):
-        user = require_user("customer")
+        user = require_user()
         if not CLIENT_ID.fullmatch(queue_id):
             raise ApiError(400, "A valid queue ID is required.")
         visit = store.get("queues", queue_id)
@@ -2711,7 +2776,7 @@ def create_app(test_config=None):
 
     @app.post("/api/queues/<queue_id>/complete")
     def complete_own_visit(queue_id):
-        user = require_user("customer")
+        user = require_user()
         if not CLIENT_ID.fullmatch(queue_id):
             raise ApiError(400, "A valid queue ID is required.")
         with store.transaction():
@@ -2749,7 +2814,7 @@ def create_app(test_config=None):
 
     @app.delete("/api/queues/<queue_id>")
     def leave_queue(queue_id):
-        user = require_user("customer")
+        user = require_user()
         if not CLIENT_ID.fullmatch(queue_id):
             raise ApiError(400, "A valid queue ID is required.")
         with store.transaction():
@@ -3177,7 +3242,6 @@ def create_app(test_config=None):
 
     @app.post("/api/providers/<provider_id>/close-day")
     def close_provider_day(provider_id):
-        require_user("provider")
         if not CLIENT_ID.fullmatch(provider_id):
             raise ApiError(400, "A valid provider ID is required.")
         with store.transaction():
@@ -3294,7 +3358,7 @@ def create_app(test_config=None):
 
     @app.post("/api/favorites/<provider_id>")
     def add_favorite(provider_id):
-        user = require_user("customer")
+        user = require_user()
         with store.transaction():
             provider = require_provider(provider_id)
             favorites = [str(item) for item in user.get("favoriteProviderIds", [])]
@@ -3307,7 +3371,7 @@ def create_app(test_config=None):
 
     @app.delete("/api/favorites/<provider_id>")
     def remove_favorite(provider_id):
-        user = require_user("customer")
+        user = require_user()
         with store.transaction():
             require_provider(provider_id)
             favorites = [str(item) for item in user.get("favoriteProviderIds", []) if str(item) != provider_id]

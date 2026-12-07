@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#f6f7f4" />
+    <meta name="description" content="Add your business to YouAreNext." />
+    <meta name="robots" content="noindex, nofollow" />
+    <meta name="csrf-token" content="{{ csrf_token() }}" />
+    <title>Add your business — YouAreNext</title>
+    <script>try{var t=window.localStorage.getItem("smartqueue.theme");if(t&&t!=="classic")document.documentElement.dataset.theme=t;}catch(e){}</script>
+    <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}" />
+    <script defer src="{{ url_for('static', filename='i18n.js') }}"></script>
+    <script defer src="{{ url_for('static', filename='theme.js') }}"></script>
+    <script defer src="{{ url_for('static', filename='app.js') }}"></script>
+    <link rel="icon" type="image/png" href="{{ url_for('branding_asset', asset_name='favicon.png', v='3') }}" />
+  </head>
+  <body>
+    <div class="app-shell registration-shell">
+      <header class="site-header">
+        <div class="header-inner">
+          <a class="brand" href="{{ url_for('home') }}" aria-label="YouAreNext home">
+            <img class="brand-logo" src="{{ url_for('branding_asset', asset_name='logo.png', v='3') }}" alt="YouAreNext" />
+          </a>
+          <a class="nav-link" href="{{ url_for('home') }}">Back to home</a>
+        </div>
+      </header>
+
+      <main class="registration-page">
+        <section class="registration-card">
+          <div class="registration-heading">
+            <p class="eyebrow">YOUR BUSINESS</p>
+            <h1>Add your<br /><em>business.</em></h1>
+            <p>Tell customers a little about the place they’ll visit. Your listing appears publicly once it is approved — you can add your shop photo and timings from your dashboard.</p>
+          </div>
+
+          {% if errors %}
+          <div class="registration-errors" role="alert">
+            <strong>Please review your details.</strong>
+            <ul>{% for message in errors.values() %}<li>{{ message }}</li>{% endfor %}</ul>
+          </div>
+          {% endif %}
+
+          <form class="registration-form" action="{{ url_for('add_business') }}" method="post" novalidate>
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+            <div class="registration-field">
+              <label for="business-name">Business name</label>
+              <input id="business-name" name="business_name" maxlength="120" value="{{ form.get('business_name', '') }}" placeholder="e.g. Willow & Sage" />
+              {% if errors.get('business_name') %}<small class="field-error">{{ errors.business_name }}</small>{% endif %}
+            </div>
+            <div class="registration-field">
+              <label for="category">Business category</label>
+              <select id="category" name="category">
+                <option value="">Choose a category</option>
+                {% for category in provider_categories %}
+                <option value="{{ category }}" {% if form.get('category') == category %}selected{% endif %}>{{ category }}</option>
+                {% endfor %}
+              </select>
+              {% if errors.get('category') %}<small class="field-error">{{ errors.category }}</small>{% endif %}
+            </div>
+            <div class="registration-field">
+              <label for="address">Business address</label>
+              <input id="address" name="address" autocomplete="street-address" maxlength="200" value="{{ form.get('address', '') }}" placeholder="Street address" />
+              {% if errors.get('address') %}<small class="field-error">{{ errors.address }}</small>{% endif %}
+            </div>
+            <div class="registration-field">
+              <label for="country">Country</label>
+              <select id="country" name="country" data-country-select autocomplete="country-name">
+                <option value="">Choose a country</option>
+                {% for country in provider_locations %}
+                <option value="{{ country }}" {% if form.get('country', 'India') == country %}selected{% endif %}>{{ country }}</option>
+                {% endfor %}
+              </select>
+              {% if errors.get('country') %}<small class="field-error">{{ errors.country }}</small>{% endif %}
+            </div>
+            <div class="registration-field">
+              <label for="state">State</label>
+              <select id="state" name="state" data-state-select autocomplete="address-level1">
+                <option value="">Choose a state</option>
+                {% for country, states in provider_locations.items() %}
+                <optgroup label="{{ country }}" data-country-group="{{ country }}">
+                  {% for state in states %}
+                  <option value="{{ state }}" {% if form.get('state') == state %}selected{% endif %}>{{ state }}</option>
+                  {% endfor %}
+                </optgroup>
+                {% endfor %}
+              </select>
+              {% if errors.get('state') %}<small class="field-error">{{ errors.state }}</small>{% endif %}
+            </div>
+            <div class="registration-field">
+              <label for="city">City</label>
+              <input id="city" name="city" autocomplete="address-level2" maxlength="100" value="{{ form.get('city', '') }}" placeholder="e.g. Bettiah" />
+              {% if errors.get('city') %}<small class="field-error">{{ errors.city }}</small>{% endif %}
+            </div>
+            <div class="registration-field">
+              <label for="postal-code">ZIP / PIN code</label>
+              <input id="postal-code" name="postal_code" data-postal-input autocomplete="postal-code" inputmode="numeric" maxlength="6" value="{{ form.get('postal_code', '') }}" placeholder="e.g. 845438" />
+              {% if errors.get('postal_code') %}<small class="field-error">{{ errors.postal_code }}</small>{% endif %}
+            </div>
+            <div class="registration-field">
+              <label for="services">Services <span>(optional, comma-separated)</span></label>
+              <input id="services" name="services" maxlength="500" value="{{ form.get('services', '') }}" placeholder="Haircut, color, blowout" />
+              {% if errors.get('services') %}<small class="field-error">{{ errors.services }}</small>{% endif %}
+            </div>
+
+            <button class="button button-dark registration-submit" type="submit">Add my business <span aria-hidden="true">→</span></button>
+          </form>
+        </section>
+      </main>
+      <footer class="registration-footer"><a href="{{ url_for('home') }}">← Back to YouAreNext</a><span>Your time is yours.</span></footer>
+    </div>
+  </body>
+</html>

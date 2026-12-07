@@ -31,8 +31,10 @@
             <a class="nav-link" href="{{ url_for('home') }}">Discover</a>
             <a class="nav-link active" href="{{ url_for('how_to_use') }}">How to use</a>
             <a class="nav-link" href="{{ url_for('contact') }}">Contact us</a>
-            {% if current_user and current_user.role == 'provider' %}
+            {% if current_user and current_user.providerId %}
             <a class="nav-link" href="{{ url_for('home', view='provider') }}">Provider</a>
+            {% elif current_user %}
+            <a class="nav-link" href="{{ url_for('add_business') }}">Provider</a>
             {% else %}
             <a class="nav-link" href="{{ url_for('how_to_use') }}?for=providers">Provider</a>
             {% endif %}
@@ -128,7 +130,13 @@
             <div class="how-node"><span class="how-node-icon" aria-hidden="true">🔒</span><strong>Private listing</strong><small>Settings: hide from search, join by QR only.</small></div>
             <div class="how-node"><span class="how-node-icon" aria-hidden="true">📊</span><strong>Reports &amp; reviews</strong><small>Reports tab: your day in numbers and stars.</small></div>
           </div>
+          {% if current_user and current_user.providerId %}
+          <p class="guide-cta"><a class="button button-dark" href="{{ url_for('home', view='provider') }}">Go to your dashboard</a></p>
+          {% elif current_user %}
+          <p class="guide-cta"><a class="button button-dark" href="{{ url_for('add_business') }}">Register your business</a></p>
+          {% else %}
           <p class="guide-cta"><a class="button button-dark" href="{{ url_for('register') }}?role=provider">Register your business</a></p>
+          {% endif %}
         </section>
       </main>
       <footer class="page-footer">
