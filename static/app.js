@@ -1227,6 +1227,176 @@
       if (inquiriesTab) inquiriesTab.addEventListener("click", loadAdminInquiries);
       loadAdminInquiries();
     }
+    // Admin user growth: totals plus new signups per day, week, and month.
+    const adminUsers = adminDashboard.querySelector("[data-admin-users]");
+    if (adminUsers) {
+      const userStats = adminUsers.querySelector("#admin-user-stats");
+      const userNotice = adminUsers.querySelector("#admin-users-notice");
+      const userRefresh = adminUsers.querySelector("#admin-users-refresh");
+      function userText(parent, tag, text) {
+        const element = document.createElement(tag);
+        element.textContent = text;
+        parent.append(element);
+        return element;
+      }
+      function userStatBox(label, value) {
+        const box = document.createElement("div");
+        box.className = "report-stat";
+        userText(box, "span", label);
+        userText(box, "strong", String(value));
+        userStats.append(box);
+      }
+      function userRow(tbody, counts) {
+        const row = document.createElement("tr");
+        userText(row, "td", counts.label);
+        userText(row, "td", String(counts.customers));
+        userText(row, "td", String(counts.providers));
+        userText(row, "td", String(counts.total));
+        tbody.append(row);
+      }
+      function userNoticeShow(message, isError = false) {
+        userNotice.textContent = message;
+        userNotice.hidden = !message;
+        userNotice.classList.toggle("error", Boolean(isError));
+      }
+      async function loadAdminUsers() {
+        try {
+          const response = await api("/api/admin/user-stats");
+          const users = response.users || {};
+          userStats.replaceChildren();
+          userStatBox("Total users", users.totals?.total ?? 0);
+          userStatBox("Customers", users.totals?.customers ?? 0);
+          userStatBox("Providers", users.totals?.providers ?? 0);
+          userStatBox("New today", users.newToday?.total ?? 0);
+          userStatBox("New this week", users.newThisWeek?.total ?? 0);
+          userStatBox("New this month", users.newThisMonth?.total ?? 0);
+          for (const [selector, rows] of [
+            ["#admin-user-daily", users.daily || []],
+            ["#admin-user-weekly", users.weekly || []],
+            ["#admin-user-monthly", users.monthly || []],
+          ]) {
+            const tbody = adminUsers.querySelector(selector);
+            tbody.replaceChildren();
+            rows.forEach((counts) => userRow(tbody, counts));
+          }
+          userNoticeShow("");
+        } catch (error) {
+          userNoticeShow(error.message, true);
+        }
+      }
+      userRefresh.addEventListener("click", loadAdminUsers);
+      const usersTab = adminTabs.find((tab) => tab.dataset.adminTab === "users");
+      if (usersTab) usersTab.addEventListener("click", loadAdminUsers);
+      loadAdminUsers();
+      // Admin password reset for users who forgot theirs and reached out.
+      const userSearchInput = adminUsers.querySelector("#admin-user-search");
+      const userSearchButton = adminUsers.querySelector("#admin-user-search-button");
+      const userResults = adminUsers.querySelector("#admin-user-results");
+      function buildUserPasswordForm(user, toggleButton) {
+        const form = document.createElement("form");
+        form.className = "admin-user-password-form";
+        form.hidden = true;
+        const passwordLabel = document.createElement("label");
+        passwordLabel.textContent = "New password";
+        const passwordInput = document.createElement("input");
+        passwordInput.type = "password";
+        passwordInput.required = true;
+        passwordInput.minLength = 10;
+        passwordInput.maxLength = 128;
+        passwordInput.autocomplete = "new-password";
+        passwordLabel.append(passwordInput);
+        const confirmLabel = document.createElement("label");
+        confirmLabel.textContent = "Confirm password";
+        const confirmInput = document.createElement("input");
+        confirmInput.type = "password";
+        confirmInput.required = true;
+        confirmInput.minLength = 10;
+        confirmInput.maxLength = 128;
+        confirmInput.autocomplete = "new-password";
+        confirmLabel.append(confirmInput);
+        const saveButton = document.createElement("button");
+        saveButton.className = "button button-dark";
+        saveButton.type = "submit";
+        saveButton.textContent = "Save password";
+        const cancelButton = document.createElement("button");
+        cancelButton.className = "button button-outline";
+        cancelButton.type = "button";
+        cancelButton.textContent = "Cancel";
+        cancelButton.addEventListener("click", () => {
+          form.hidden = true;
+          toggleButton.setAttribute("aria-expanded", "false");
+        });
+        form.append(passwordLabel, confirmLabel, saveButton, cancelButton);
+        form.addEventListener("submit", async (event) => {
+          event.preventDefault();
+          if (passwordInput.value !== confirmInput.value) {
+            userNoticeShow("The passwords do not match.", true);
+            return;
+          }
+          try {
+            const payload = {};
+            payload["password"] = passwordInput.value;
+            payload["confirmPassword"] = confirmInput.value;
+            await api(`/api/admin/users/${encodeURIComponent(user.id)}/password`, {
+              method: "POST",
+              body: JSON.stringify(payload),
+            });
+            form.hidden = true;
+            toggleButton.setAttribute("aria-expanded", "false");
+            passwordInput.value = "";
+            confirmInput.value = "";
+            userNoticeShow(`Password updated for ${user.name || user.email || "the user"}. Share it with them and ask them to log in and change it.`);
+          } catch (error) {
+            userNoticeShow(error.message, true);
+          }
+        });
+        return form;
+      }
+      async function searchAdminUsers() {
+        try {
+          const response = await api(`/api/admin/users?q=${encodeURIComponent(userSearchInput.value.trim())}`);
+          const users = response.users || [];
+          userResults.replaceChildren();
+          if (!users.length) {
+            userText(userResults, "p", "No accounts match that search.");
+            return;
+          }
+          for (const user of users) {
+            const row = document.createElement("article");
+            row.className = "admin-user-row";
+            const details = document.createElement("div");
+            const name = userText(details, "strong", user.name || "Unnamed user");
+            name.setAttribute("data-i18n-name", "");
+            const bits = [user.role === "provider" ? "Provider" : "Customer"];
+            if (user.email) bits.push(user.email);
+            if (user.phone) bits.push(user.phone);
+            userText(details, "small", bits.join(" · "));
+            const toggleButton = document.createElement("button");
+            toggleButton.className = "button button-outline";
+            toggleButton.type = "button";
+            toggleButton.textContent = "Set password";
+            toggleButton.setAttribute("aria-expanded", "false");
+            const form = buildUserPasswordForm(user, toggleButton);
+            toggleButton.addEventListener("click", () => {
+              form.hidden = !form.hidden;
+              toggleButton.setAttribute("aria-expanded", String(!form.hidden));
+            });
+            row.append(details, toggleButton, form);
+            userResults.append(row);
+          }
+          userNoticeShow("");
+        } catch (error) {
+          userNoticeShow(error.message, true);
+        }
+      }
+      userSearchButton.addEventListener("click", searchAdminUsers);
+      userSearchInput.addEventListener("keydown", (event) => {
+        if (event.key === "Enter") {
+          event.preventDefault();
+          searchAdminUsers();
+        }
+      });
+    }
     // Admin provider management: see and adjust every provider setting,
     // and see who joined the queue and who was served.
     function manageAppendText(parent, tag, text) {

@@ -1787,59 +1787,64 @@ def create_app(test_config=None):
         if request.method == "GET":
             return render_template("reset_password.html", error=None, success=False)
 
-        email = request.form.get("email", "").strip()
-        phone_input = request.form.get("phone", "").strip()
+        identifier = request.form.get("identifier", "").strip()
+        old_password = request.form.get("old_password", "")
         password = request.form.get("password", "")
         confirm_password = request.form.get("confirm_password", "")
-        if not normalized_email(email):
+        form = {"identifier": identifier}
+        if not identifier:
             return render_template(
                 "reset_password.html",
-                error="Enter a valid email address.",
+                error="Enter the email address or phone number on your account.",
                 success=False,
-                form={"email": email, "phone": phone_input},
-            ), 400
-        phone = normalized_phone(phone_input)
-        if not phone:
-            return render_template(
-                "reset_password.html",
-                error="Enter a valid international phone number, including the + country code.",
-                success=False,
-                form={"email": email, "phone": phone_input},
+                form=form,
             ), 400
         if len(password) < 10 or len(password) > 128:
             return render_template(
                 "reset_password.html",
                 error="Use a password between 10 and 128 characters.",
                 success=False,
-                form={"email": email, "phone": phone_input},
+                form=form,
             ), 400
         if password != confirm_password:
             return render_template(
                 "reset_password.html",
                 error="The passwords do not match.",
                 success=False,
-                form={"email": email, "phone": phone_input},
+                form=form,
             ), 400
 
-        with store.transaction():
-            account_index = next(
-                (
-                    account for account in store.list("users")
-                    if (account.get("email") or "").casefold() == email.casefold()
-                    and account.get("phone") == phone
-                ),
-                None,
-            )
-            if account_index:
-                account = store.get("users", account_index["id"])
-                if account:
-                    account["passwordHash"] = generate_password_hash(password)
-                    public_account = {
-                        key: value for key, value in account.items()
-                        if key != "passwordHash"
-                    }
-                    store.put("users", account["id"], account, public_account)
+        # The current password is the proof of ownership: the account is
+        # found by email or phone, and the new password is set only when
+        # the current one checks out.
+        email_identifier = identifier.casefold()
+        phone_identifier = normalized_phone(identifier) or ""
+        account_index = next(
+            (
+                account for account in store.list("users")
+                if (account.get("email") or "").casefold() == email_identifier
+                or (phone_identifier and account.get("phone") == phone_identifier)
+            ),
+            None,
+        )
+        account = store.get("users", account_index["id"]) if account_index else None
+        if not account or not check_password_hash(account.get("passwordHash", ""), old_password):
+            log.info("auth.password_reset_failed")
+            return render_template(
+                "reset_password.html",
+                error="Email/phone or current password is incorrect.",
+                success=False,
+                form=form,
+            ), 401
 
+        with store.transaction():
+            account["passwordHash"] = generate_password_hash(password)
+            public_account = {
+                key: value for key, value in account.items()
+                if key != "passwordHash"
+            }
+            store.put("users", account["id"], account, public_account)
+        log.info("auth.password_reset user=%s", account["id"])
         return render_template("reset_password.html", error=None, success=True)
 
     @app.post("/logout")
@@ -2365,6 +2370,137 @@ def create_app(test_config=None):
             "byCategory": by_category,
             "byProvider": by_provider,
         })
+
+    @app.get("/api/admin/user-stats")
+    def admin_user_stats():
+        require_admin()
+        # Signups are bucketed by India time, the platform's home timezone.
+        tz = ZoneInfo(DEFAULT_PROVIDER_TIMEZONE)
+        today = datetime.now(tz).date()
+        week_start = today - timedelta(days=today.weekday())
+        month_start = today.replace(day=1)
+
+        def empty_counts():
+            return {"customers": 0, "providers": 0, "total": 0}
+
+        def bump(counts, role):
+            counts["total"] += 1
+            if role == "customer":
+                counts["customers"] += 1
+            elif role == "provider":
+                counts["providers"] += 1
+
+        totals = empty_counts()
+        new_today, new_week, new_month = empty_counts(), empty_counts(), empty_counts()
+        per_day, per_week, per_month = {}, {}, {}
+        for user in store.list("users"):
+            role = user.get("role")
+            bump(totals, role)
+            try:
+                created = datetime.fromisoformat(user.get("createdAt") or "")
+            except ValueError:
+                continue
+            if created.tzinfo is None:
+                created = created.replace(tzinfo=timezone.utc)
+            joined = created.astimezone(tz).date()
+            if joined == today:
+                bump(new_today, role)
+            if joined >= week_start:
+                bump(new_week, role)
+            if joined >= month_start:
+                bump(new_month, role)
+            bump(per_day.setdefault(joined, empty_counts()), role)
+            bump(per_week.setdefault(joined - timedelta(days=joined.weekday()), empty_counts()), role)
+            bump(per_month.setdefault(joined.replace(day=1), empty_counts()), role)
+
+        daily = [
+            {
+                "label": (today - timedelta(days=offset)).strftime("%a %d %b"),
+                **per_day.get(today - timedelta(days=offset), empty_counts()),
+            }
+            for offset in range(14)
+        ]
+        weekly = [
+            {
+                "label": "{} – {}".format(
+                    (week_start - timedelta(weeks=offset)).strftime("%d %b"),
+                    (week_start - timedelta(weeks=offset) + timedelta(days=6)).strftime("%d %b"),
+                ),
+                **per_week.get(week_start - timedelta(weeks=offset), empty_counts()),
+            }
+            for offset in range(8)
+        ]
+        monthly = []
+        cursor = month_start
+        for _ in range(12):
+            monthly.append({
+                "label": cursor.strftime("%b %Y"),
+                **per_month.get(cursor, empty_counts()),
+            })
+            cursor = (cursor - timedelta(days=1)).replace(day=1)
+        return jsonify(users={
+            "totals": totals,
+            "newToday": new_today,
+            "newThisWeek": new_week,
+            "newThisMonth": new_month,
+            "daily": daily,
+            "weekly": weekly,
+            "monthly": monthly,
+        })
+
+    @app.get("/api/admin/users")
+    def admin_users_search():
+        require_admin()
+        query = (request.args.get("q") or "").strip().casefold()
+        query_digits = re.sub(r"\D", "", query)
+        matches = []
+        for user in store.list("users"):
+            haystacks = [
+                (user.get("name") or "").casefold(),
+                (user.get("email") or "").casefold(),
+                (user.get("phone") or "").casefold(),
+            ]
+            if query and not any(query in text for text in haystacks) and not (
+                len(query_digits) >= 5
+                and query_digits in re.sub(r"\D", "", user.get("phone") or "")
+            ):
+                continue
+            matches.append(user)
+        matches.sort(key=lambda user: user.get("createdAt") or "", reverse=True)
+        return jsonify(users=[
+            {
+                "id": str(user["id"]),
+                "name": user.get("name") or "",
+                "role": user.get("role") or "",
+                "email": user.get("email"),
+                "phone": user.get("phone"),
+                "createdAt": user.get("createdAt"),
+            }
+            for user in matches[:20]
+        ])
+
+    @app.post("/api/admin/users/<user_id>/password")
+    def admin_set_user_password(user_id):
+        require_admin()
+        body = request.get_json(silent=True) or {}
+        password = body.get("password") or ""
+        confirm = body.get("confirmPassword") or ""
+        if len(password) < 10 or len(password) > 128:
+            raise ApiError(400, "Use a password between 10 and 128 characters.")
+        if password != confirm:
+            raise ApiError(400, "The passwords do not match.")
+        account = store.get("users", user_id)
+        if not account:
+            raise ApiError(404, "That account no longer exists.")
+        with store.transaction():
+            account["passwordHash"] = generate_password_hash(password)
+            public_account = {
+                key: value for key, value in account.items()
+                if key != "passwordHash"
+            }
+            store.put("users", account["id"], account, public_account)
+        log.info("auth.admin_password_set user=%s", account["id"])
+        return jsonify(ok=True)
 
     @app.get("/api/queues/current")
     def current_queue():

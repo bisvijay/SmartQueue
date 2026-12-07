@@ -17,6 +17,7 @@ from app import create_app
 from postgres_store import PostgresStore, _uuid
 from store import FileStore
 from werkzeug.security import check_password_hash, generate_password_hash
+from zoneinfo import ZoneInfo
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -1271,6 +1272,113 @@ class ApiTests(unittest.TestCase):
         ):
             self.assertIn(marker, admin_page.data)
 
+    def test_admin_user_stats_counts_signups_by_period(self):
+        # The endpoint is admin-only.
+        self.assertEqual(self.client.get("/api/admin/user-stats").status_code, 403)
+        self.login_admin()
+        baseline = self.client.get("/api/admin/user-stats").get_json()["users"]
+        tz = ZoneInfo("Asia/Kolkata")
+        now = datetime.now(tz)
+
+        def add_user(user_id, role, days_ago):
+            created = (now - timedelta(days=days_ago)).isoformat()
+            self.store.create("users", user_id, {
+                "id": user_id, "name": "Stats User", "role": role,
+                "email": f"{user_id}@example.com", "phone": None,
+                "passwordHash": "unused", "createdAt": created, "updatedAt": created,
+            })
+
+        add_user("stats-customer-today", "customer", 0)
+        add_user("stats-provider-today", "provider", 0)
+        add_user("stats-customer-3d", "customer", 3)
+        add_user("stats-provider-40d", "provider", 40)
+        add_user("stats-customer-200d", "customer", 200)
+        stats = self.client.get("/api/admin/user-stats").get_json()["users"]
+        self.assertEqual(stats["totals"]["total"], baseline["totals"]["total"] + 5)
+        self.assertEqual(stats["totals"]["customers"], baseline["totals"]["customers"] + 3)
+        self.assertEqual(stats["totals"]["providers"], baseline["totals"]["providers"] + 2)
+        self.assertEqual(stats["newToday"]["total"], baseline["newToday"]["total"] + 2)
+        self.assertEqual(stats["newThisMonth"]["total"], baseline["newThisMonth"]["total"] + 3)
+        self.assertEqual(len(stats["daily"]), 14)
+        self.assertEqual(len(stats["weekly"]), 8)
+        self.assertEqual(len(stats["monthly"]), 12)
+        self.assertEqual(stats["daily"][0]["total"], baseline["daily"][0]["total"] + 2)
+        self.assertEqual(
+            sum(row["total"] for row in stats["monthly"]),
+            sum(row["total"] for row in baseline["monthly"]) + 5,
+        )
+        self.assertEqual(
+            sum(row["total"] for row in stats["daily"]),
+            sum(row["total"] for row in baseline["daily"]) + 3,
+        )
+        self.assertEqual(
+            sum(row["total"] for row in stats["weekly"]),
+            sum(row["total"] for row in baseline["weekly"]) + 4,
+        )
+        # The admin page carries the Users tab and panel.
+        admin_page = self.client.get("/?view=admin")
+        self.assertIn(b'data-admin-tab="users"', admin_page.data)
+        self.assertIn(b'data-admin-panel="users"', admin_page.data)
+        self.assertIn(b"admin-user-daily", admin_page.data)
+
+    def test_admin_can_search_users_and_set_their_password(self):
+        account = self.create_account("customer", "forgotten@example.com")
+        user_id = str(account["id"])
+        # Admin-only: search and password-set both refuse anonymous calls.
+        self.assertEqual(self.client.get("/api/admin/users?q=forgotten").status_code, 403)
+        self.assertEqual(
+            self.client.post(
+                f"/api/admin/users/{user_id}/password",
+                json={"password": "admin-set-password", "confirmPassword": "admin-set-password"},
+            ).status_code,
+            403,
+        )
+        self.login_admin()
+        found = self.client.get("/api/admin/users?q=forgotten@example").get_json()["users"]
+        self.assertEqual([user["id"] for user in found], [user_id])
+        self.assertEqual(found[0]["email"], "forgotten@example.com")
+        by_phone = self.client.get("/api/admin/users?q=5550134").get_json()["users"]
+        self.assertEqual(by_phone, [])
+        # Too short and mismatched passwords are rejected.
+        short = self.client.post(
+            f"/api/admin/users/{user_id}/password",
+            json={"password": "short", "confirmPassword": "short"},
+        )
+        self.assertEqual(short.status_code, 400)
+        mismatch = self.client.post(
+            f"/api/admin/users/{user_id}/password",
+            json={"password": "admin-set-password", "confirmPassword": "different-password"},
+        )
+        self.assertEqual(mismatch.status_code, 400)
+        missing = self.client.post(
+            "/api/admin/users/00000000-0000-0000-0000-000000000000/password",
+            json={"password": "admin-set-password", "confirmPassword": "admin-set-password"},
+        )
+        self.assertEqual(missing.status_code, 404)
+        # A valid set replaces the password: old login fails, new one works.
+        updated = self.client.post(
+            f"/api/admin/users/{user_id}/password",
+            json={"password": "admin-set-password", "confirmPassword": "admin-set-password"},
+        )
+        self.assertEqual(updated.status_code, 200)
+        self.client.post("/logout")
+        login_page = self.client.get("/login")
+        login_token = re.search(rb'name="csrf_token" value="([^"]+)"', login_page.data).group(1).decode()
+        with self.client.session_transaction() as browser_session:
+            self.client.environ_base["HTTP_X_CSRF_TOKEN"] = browser_session["csrf_token"]
+        stale = self.client.post("/login", data={
+            "identifier": "forgotten@example.com",
+            "password": "another-long-password",
+            "csrf_token": login_token,
+        })
+        self.assertEqual(stale.status_code, 401)
+        self.login_account("forgotten@example.com", password="admin-set-password")
+        # The reset page guides users who forgot their current password.
+        self.client.post("/logout")
+        reset_page = self.client.get("/reset-password")
+        self.assertIn(b"Forgot your current password?", reset_page.data)
+        self.assertIn(b'href="/contact"', reset_page.data)
+
     def test_admin_can_delete_provider_and_related_data(self):
         owner = self.create_account("provider", "deletable@example.com")
         provider_id = str(owner["providerId"])
@@ -2142,8 +2250,8 @@ class ApiTests(unittest.TestCase):
         reset_token = re.search(rb'name="csrf-token" content="([^"]+)"', reset_page.data).group(1).decode()
         self.client.environ_base["HTTP_X_CSRF_TOKEN"] = reset_token
         reset = self.client.post("/reset-password", data={
-            "email": "asha@example.com",
-            "phone": "9876543210",
+            "identifier": "9876543210",
+            "old_password": "a-long-test-password",
             "password": "another-long-password",
             "confirm_password": "another-long-password",
         })
@@ -2154,7 +2262,7 @@ class ApiTests(unittest.TestCase):
         ))
         self.login_account("+91 98765 43210", password="another-long-password")
 
-    def test_password_reset_requires_matching_contacts_and_updates_password(self):
+    def test_password_reset_requires_current_password_and_updates_password(self):
         response = self.client.post("/register", data={
             "name": "Jamie Rivera",
             "email": "jamie@example.com",
@@ -2170,26 +2278,39 @@ class ApiTests(unittest.TestCase):
         page = self.client.get("/reset-password")
         self.assertEqual(page.status_code, 200)
         self.assertIn(b"Reset password", page.data)
-        self.assertIn(b"Account email", page.data)
-        self.assertIn(b"Account phone number", page.data)
+        self.assertIn(b"Email or phone number", page.data)
+        self.assertIn(b"Current password", page.data)
 
+        # Wrong current password: clear error, password unchanged.
         mismatch = self.client.post("/reset-password", data={
-            "email": "jamie@example.com",
-            "phone": "+12065550135",
+            "identifier": "jamie@example.com",
+            "old_password": "not-the-password",
             "password": "new-long-password",
             "confirm_password": "new-long-password",
         })
-        self.assertEqual(mismatch.status_code, 200)
-        self.assertIn(b"If those contact details match an account", mismatch.data)
+        self.assertEqual(mismatch.status_code, 401)
+        self.assertIn(b"Email/phone or current password is incorrect.", mismatch.data)
         self.assertEqual(self.store.get("users", record["id"])["passwordHash"], old_hash)
 
+        # Unknown identifier: same error, nothing changes.
+        unknown = self.client.post("/reset-password", data={
+            "identifier": "nobody@example.com",
+            "old_password": "old-long-password",
+            "password": "new-long-password",
+            "confirm_password": "new-long-password",
+        })
+        self.assertEqual(unknown.status_code, 401)
+        self.assertEqual(self.store.get("users", record["id"])["passwordHash"], old_hash)
+
+        # Correct current password via the email identifier (any case).
         reset = self.client.post("/reset-password", data={
-            "email": "JAMIE@example.com",
-            "phone": "+1 (206) 555-0134",
+            "identifier": "JAMIE@example.com",
+            "old_password": "old-long-password",
             "password": "new-long-password",
             "confirm_password": "new-long-password",
         })
         self.assertEqual(reset.status_code, 200)
+        self.assertIn(b"Your password has been changed.", reset.data)
         updated_record = self.store.get("users", record["id"])
         self.assertNotEqual(updated_record["passwordHash"], old_hash)
         self.assertTrue(check_password_hash(updated_record["passwordHash"], "new-long-password"))
@@ -2198,8 +2319,8 @@ class ApiTests(unittest.TestCase):
 
     def test_password_reset_rejects_mismatched_confirmation(self):
         response = self.client.post("/reset-password", data={
-            "email": "jamie@example.com",
-            "phone": "+12065550134",
+            "identifier": "jamie@example.com",
+            "old_password": "old-long-password",
             "password": "new-long-password",
             "confirm_password": "another-long-password",
         })

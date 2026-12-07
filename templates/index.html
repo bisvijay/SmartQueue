@@ -548,6 +548,7 @@
           <button class="queue-filter" type="button" role="tab" aria-selected="false" data-admin-tab="ads">Advertisements</button>
           <button class="queue-filter" type="button" role="tab" aria-selected="false" data-admin-tab="reports">Reports</button>
           <button class="queue-filter" type="button" role="tab" aria-selected="false" data-admin-tab="inquiries">Inquiries</button>
+          <button class="queue-filter" type="button" role="tab" aria-selected="false" data-admin-tab="users">Users</button>
         </div>
         <section class="dashboard-card admin-provider-list" data-admin-panel="approvals">
           <script type="application/json" id="provider-locations-data">{{ provider_locations|tojson }}</script>
@@ -712,6 +713,24 @@
           <div id="admin-inquiries-list"></div>
           <p class="inline-notice" id="admin-inquiries-empty" hidden>No inquiries yet.</p>
           <p class="inline-notice" id="admin-inquiries-notice" role="status" hidden></p>
+        </section>
+        <section class="dashboard-card admin-users-card" data-admin-users data-admin-panel="users" hidden>
+          <div class="dashboard-card-heading"><div><p class="eyebrow">ACCOUNTS</p><h2>User growth</h2></div><button class="button button-outline" type="button" id="admin-users-refresh">Refresh</button></div>
+          <div class="report-stats" id="admin-user-stats"></div>
+          <h3 class="admin-report-heading">New users — last 14 days</h3>
+          <div class="admin-report-table-wrap"><table class="ads-table report-table"><thead><tr><th>Day</th><th>Customers</th><th>Providers</th><th>Total</th></tr></thead><tbody id="admin-user-daily"></tbody></table></div>
+          <h3 class="admin-report-heading">New users — last 8 weeks</h3>
+          <div class="admin-report-table-wrap"><table class="ads-table report-table"><thead><tr><th>Week</th><th>Customers</th><th>Providers</th><th>Total</th></tr></thead><tbody id="admin-user-weekly"></tbody></table></div>
+          <h3 class="admin-report-heading">New users — last 12 months</h3>
+          <div class="admin-report-table-wrap"><table class="ads-table report-table"><thead><tr><th>Month</th><th>Customers</th><th>Providers</th><th>Total</th></tr></thead><tbody id="admin-user-monthly"></tbody></table></div>
+          <h3 class="admin-report-heading">Reset a user's password</h3>
+          <p class="admin-users-help">For a user who forgot their password and contacted you: set a temporary password here, share it with them, and ask them to log in and change it from the Reset password page.</p>
+          <div class="admin-users-search">
+            <input type="search" id="admin-user-search" placeholder="Search by name, email, or phone" aria-label="Search users" />
+            <button class="button button-outline" type="button" id="admin-user-search-button">Search</button>
+          </div>
+          <div id="admin-user-results"></div>
+          <p class="inline-notice" id="admin-users-notice" role="status" hidden></p>
         </section>
         <p class="inline-notice" id="admin-approval-notice" role="status" hidden></p>
       </main>
