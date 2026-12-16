@@ -714,8 +714,8 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(qr.status_code, 200)
         self.assertEqual(qr.mimetype, "image/svg+xml")
         self.assertEqual(form.status_code, 200)
-        self.assertIn(b"Full name", form.data)
-        self.assertIn(b"Your contact information is shared only with this provider", form.data)
+        self.assertIn(b"No sign-up needed", form.data)
+        self.assertIn(b"Your name", form.data)
         token = re.search(rb'name="csrf_token" value="([^"]+)"', form.data).group(1).decode()
 
         submitted = public_client.post(f"/providers/{provider_id}/walk-in", data={
@@ -725,13 +725,16 @@ class ApiTests(unittest.TestCase):
             "service": "Cut",
         })
         self.assertEqual(submitted.status_code, 303)
-        self.assertIn("joined=1", submitted.headers["Location"])
+        self.assertIn("/queue/", submitted.headers["Location"])
         confirmation = public_client.get(submitted.headers["Location"])
-        self.assertIn(b"You\xe2\x80\x99re on the list", confirmation.data)
+        self.assertIn(b"YOU\xe2\x80\x99RE ON THE LIST", confirmation.data)
+        self.assertIn(b"queue-token", confirmation.data)
         queue = self.store.list("queues")[0]
         self.assertEqual(queue["customerId"], None)
         self.assertEqual(queue["phone"], "+12065550145")
-        self.assertEqual(queue["source"], "walk-in")
+        self.assertEqual(queue["source"], "qr")
+        self.assertEqual(queue["tokenNumber"], 1)
+        self.assertTrue(queue["publicToken"])
         self.assertEqual(public_client.get("/api/providers").status_code, 200)
         self.assertNotIn(b"+12065550145", public_client.get("/api/providers").data)
         self.assertEqual(public_client.get(f"/api/providers/{provider_id}/queues").status_code, 401)
@@ -940,13 +943,145 @@ class ApiTests(unittest.TestCase):
 
         form = public_client.get(f"/providers/{provider_id}/walk-in")
         token = re.search(rb'name="csrf_token" value="([^"]+)"', form.data).group(1).decode()
+        # Same device again: "another" marks this as adding a second
+        # person, otherwise the duplicate guard returns the first place.
         submitted = public_client.post(f"/providers/{provider_id}/walk-in", data={
             "csrf_token": token,
             "name": "No Selection",
             "phone": "+1 206 555 0147",
+            "another": "1",
         })
         self.assertEqual(submitted.status_code, 303)
         self.assertEqual(self.store.list("queues")[1]["service"], "Cut")
+
+    def public_join(self, client, provider_id, data=None):
+        form = client.get(f"/providers/{provider_id}/walk-in")
+        token = re.search(rb'name="csrf-token" content="([^"]+)"', form.data).group(1).decode()
+        return client.post(
+            f"/providers/{provider_id}/walk-in",
+            data={"csrf_token": token, **(data or {})},
+        )
+
+    def test_anonymous_join_with_no_details_gets_token_and_status_link(self):
+        provider_user = self.create_account("provider", "anon-owner@example.com")
+        provider_id = str(provider_user["providerId"])
+        public_client = self.app.test_client()
+
+        # Zero fields filled: still joins, identified by token number.
+        submitted = self.public_join(public_client, provider_id)
+        self.assertEqual(submitted.status_code, 303)
+        status_url = submitted.headers["Location"]
+        self.assertIn("/queue/", status_url)
+        entry = self.store.list("queues")[0]
+        self.assertEqual(entry["customerName"], "Token 1")
+        self.assertEqual(entry["tokenNumber"], 1)
+        self.assertIsNone(entry["phone"])
+
+        status_page = public_client.get(status_url)
+        self.assertEqual(status_page.status_code, 200)
+        self.assertIn(b"queue-token", status_page.data)
+        self.assertIn(b"Leave queue", status_page.data)
+
+        api = public_client.get(status_url.replace("/queue/", "/api/queue-status/"))
+        self.assertEqual(api.status_code, 200)
+        self.assertEqual(api.json["status"], "waiting")
+        self.assertEqual(api.json["position"], 1)
+        self.assertEqual(api.json["tokenNumber"], 1)
+
+        # Leaving via the private link removes the entry.
+        token = re.search(rb'name="csrf-token" content="([^"]+)"', status_page.data).group(1).decode()
+        left = public_client.post(
+            status_url + "/leave", data={"csrf_token": token}
+        )
+        self.assertEqual(left.status_code, 303)
+        self.assertIn("left=1", left.headers["Location"])
+        self.assertEqual(self.store.list("queues"), [])
+        gone = public_client.get(status_url)
+        self.assertIn(b"no longer active", gone.data)
+
+    def test_anonymous_duplicate_device_and_add_another_person(self):
+        provider_user = self.create_account("provider", "dup-owner@example.com")
+        provider_id = str(provider_user["providerId"])
+        public_client = self.app.test_client()
+
+        first = self.public_join(public_client, provider_id, {"name": "First"})
+        self.assertEqual(first.status_code, 303)
+        # Same device joining again returns the existing place.
+        second = self.public_join(public_client, provider_id, {"name": "Again"})
+        self.assertEqual(second.status_code, 303)
+        self.assertEqual(second.headers["Location"], first.headers["Location"])
+        self.assertEqual(len(self.store.list("queues")), 1)
+        # The join page offers the existing place.
+        form = public_client.get(f"/providers/{provider_id}/walk-in")
+        self.assertIn(b"already in line", form.data)
+        # Adding another person from the same phone still works.
+        third = self.public_join(
+            public_client, provider_id, {"name": "Family", "another": "1"}
+        )
+        self.assertEqual(third.status_code, 303)
+        self.assertNotEqual(third.headers["Location"], first.headers["Location"])
+        self.assertEqual(len(self.store.list("queues")), 2)
+        self.assertEqual(
+            sorted(entry["tokenNumber"] for entry in self.store.list("queues")),
+            [1, 2],
+        )
+
+    def test_anonymous_join_honeypot_and_rate_limit(self):
+        provider_user = self.create_account("provider", "spam-owner@example.com")
+        provider_id = str(provider_user["providerId"])
+        public_client = self.app.test_client()
+
+        bot = self.public_join(
+            public_client, provider_id, {"name": "Bot", "website": "http://spam.example"}
+        )
+        self.assertEqual(bot.status_code, 303)
+        self.assertEqual(self.store.list("queues"), [])
+
+        # Eight joins from one IP to one provider in an hour is the cap.
+        for index in range(8):
+            joined = self.public_join(
+                public_client, provider_id, {"name": f"Guest {index}", "another": "1"}
+            )
+            self.assertEqual(joined.status_code, 303)
+        blocked = self.public_join(
+            public_client, provider_id, {"name": "One Too Many", "another": "1"}
+        )
+        self.assertEqual(blocked.status_code, 429)
+        self.assertEqual(len(self.store.list("queues")), 8)
+
+    def test_anonymous_status_complete_after_being_called(self):
+        provider_user = self.create_account("provider", "called-owner@example.com")
+        provider_id = str(provider_user["providerId"])
+        public_client = self.app.test_client()
+        submitted = self.public_join(public_client, provider_id, {"name": "Next Please"})
+        status_url = submitted.headers["Location"]
+
+        self.login_account("called-owner@example.com")
+        started = self.client.post(f"/api/providers/{provider_id}/call-next")
+        self.assertEqual(started.status_code, 200)
+
+        status_page = public_client.get(status_url)
+        self.assertIn(b"YOUR TURN", status_page.data)
+        token = re.search(rb'name="csrf-token" content="([^"]+)"', status_page.data).group(1).decode()
+        completed = public_client.post(
+            status_url + "/complete", data={"csrf_token": token}
+        )
+        self.assertEqual(completed.status_code, 303)
+        entry = self.store.list("queues")[0]
+        self.assertEqual(entry["status"], "completed")
+        self.assertEqual(entry["completedBy"], "customer")
+        done_page = public_client.get(status_url)
+        self.assertIn(b"VISIT COMPLETED", done_page.data)
+
+    def test_home_anonymous_join_links_to_join_page_not_login(self):
+        provider_user = self.create_account("provider", "home-anon-owner@example.com")
+        provider_id = str(provider_user["providerId"])
+        public_client = self.app.test_client()
+        home = public_client.get("/")
+        self.assertNotIn(b"Log in to join", home.data)
+        self.assertIn(
+            f'href="/providers/{provider_id}/walk-in"'.encode(), home.data
+        )
 
     def test_customer_registration_persists_hashed_password(self):
         page = self.client.get("/register")
@@ -2178,13 +2313,20 @@ class ApiTests(unittest.TestCase):
         self.assertNotIn(b"visitor@example.com", discovery.data)
         self.assertNotIn(b"+919876543210", discovery.data)
 
-        invalid = self.client.post(f"/api/providers/{provider_id}/walk-ins", json={
+        # Contact details are optional now: a name alone is enough, and
+        # even a blank name works (the token number identifies them).
+        no_contact = self.client.post(f"/api/providers/{provider_id}/walk-ins", json={
             "name": "Missing contact",
             "service": "Cut",
         })
-        self.assertEqual(invalid.status_code, 400)
-        self.assertIn("email address", invalid.json["error"])
-        self.assertEqual(len(self.store.list("queues")), 1)
+        self.assertEqual(no_contact.status_code, 201)
+        self.assertEqual(no_contact.json["queue"]["tokenNumber"], 2)
+        blank = self.client.post(f"/api/providers/{provider_id}/walk-ins", json={
+            "service": "Cut",
+        })
+        self.assertEqual(blank.status_code, 201)
+        self.assertEqual(blank.json["queue"]["customerName"], "Token 3")
+        self.assertEqual(len(self.store.list("queues")), 3)
 
         self.login_account("walkin-other@example.com")
         forbidden_add = self.client.post(f"/api/providers/{provider_id}/walk-ins", json={
@@ -2199,7 +2341,7 @@ class ApiTests(unittest.TestCase):
             self.client.get(f"/api/providers/{provider_id}/queues?status=completed").status_code,
             403,
         )
-        self.assertEqual(len(self.store.list("queues")), 1)
+        self.assertEqual(len(self.store.list("queues")), 3)
 
         self.login_account("walkin-owner@example.com")
         started = self.client.post(f"/api/providers/{provider_id}/call-next")
@@ -2211,13 +2353,17 @@ class ApiTests(unittest.TestCase):
         )
         self.assertEqual(completed.status_code, 200)
         self.assertEqual(self.store.get("queues", queue["id"])["status"], "completed")
-        self.assertEqual(self.store.get("providers", provider_id)["people"], 0)
+        self.assertEqual(self.store.get("providers", provider_id)["people"], 2)
         completed_history = self.client.get(f"/api/providers/{provider_id}/queues?status=completed")
         self.assertEqual(completed_history.status_code, 200)
         self.assertEqual([entry["id"] for entry in completed_history.json["queues"]], [queue["id"]])
         self.assertEqual(completed_history.json["queues"][0]["customerEmail"], "visitor@example.com")
         self.assertTrue(completed_history.json["queues"][0]["completedAt"])
-        self.assertEqual(self.client.get(f"/api/providers/{provider_id}/queues").json["queues"], [])
+        remaining = self.client.get(f"/api/providers/{provider_id}/queues").json["queues"]
+        self.assertEqual(
+            [entry["customerName"] for entry in remaining],
+            ["Missing contact", "Token 3"],
+        )
         self.assertEqual(
             self.client.get(f"/api/providers/{provider_id}/queues?status=unknown").status_code,
             400,
@@ -3435,7 +3581,7 @@ class ApiTests(unittest.TestCase):
         entry = self.store.get("queues", created.json["queue"]["id"])
         self.assertEqual(entry["service"], "Cut")
 
-    def test_walk_in_needs_only_email_or_phone(self):
+    def test_walk_in_contact_details_are_optional(self):
         provider_user = self.create_account("provider", "either-owner@example.com")
         provider_id = str(provider_user["providerId"])
         self.relogin("either-owner@example.com")
@@ -3452,11 +3598,17 @@ class ApiTests(unittest.TestCase):
         })
         self.assertEqual(phone_only.status_code, 201, phone_only.get_data(as_text=True))
 
-        # But one of the two is required.
+        # Neither is required anymore.
         neither = self.client.post(f"/api/providers/{provider_id}/walk-ins", json={
             "name": "No Contact",
         })
-        self.assertEqual(neither.status_code, 400)
+        self.assertEqual(neither.status_code, 201, neither.get_data(as_text=True))
+
+        # But a malformed phone is still rejected.
+        bad_phone = self.client.post(f"/api/providers/{provider_id}/walk-ins", json={
+            "name": "Bad Phone", "phone": "12345",
+        })
+        self.assertEqual(bad_phone.status_code, 400)
 
         # The expanded (presentation) dashboard keeps the business name
         # visible: the stylesheet no longer hides the title block.

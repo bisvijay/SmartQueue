@@ -573,6 +573,34 @@
     "Add your details to join the queue. Your contact information is shared only with this provider.": "कतार में शामिल होने के लिए अपने विवरण जोड़ें। आपकी संपर्क जानकारी केवल इस प्रदाता के साथ साझा की जाती है।",
     "This provider is not accepting customers right now.": "यह प्रदाता अभी ग्राहक नहीं ले रहा है।",
     "Full name": "पूरा नाम",
+    "No sign-up needed. Tap Join queue and we’ll save your place — you’ll get a token number and a private link to watch your turn.": "साइन-अप की ज़रूरत नहीं। कतार में शामिल हों दबाएँ, हम आपकी जगह सुरक्षित रखेंगे — आपको टोकन नंबर और अपनी बारी देखने के लिए एक निजी लिंक मिलेगा।",
+    "You’re already in line": "आप पहले से कतार में हैं",
+    "See your place": "अपनी जगह देखें",
+    "Your name": "आपका नाम",
+    "(optional — helps the shop call you)": "(वैकल्पिक — दुकान को आपको बुलाने में मदद मिलती है)",
+    "(optional)": "(वैकल्पिक)",
+    "Add contact details (optional)": "संपर्क विवरण जोड़ें (वैकल्पिक)",
+    "Leave blank for a token number": "टोकन नंबर के लिए खाली छोड़ें",
+    "Too many joins from this device right now. Please wait a little, or ask at the counter.": "इस डिवाइस से अभी बहुत ज़्यादा जॉइन हो गए हैं। कृपया थोड़ा इंतज़ार करें, या काउंटर पर पूछें।",
+
+    // Private queue status page
+    "YOUR PLACE IN LINE": "कतार में आपकी जगह",
+    "IT’S YOUR TURN": "अब आपकी बारी है",
+    "Token": "टोकन",
+    "People ahead": "आपसे आगे लोग",
+    "Find a place": "जगह खोजें",
+    "Add another person": "एक और व्यक्ति जोड़ें",
+    "Join again": "फिर से शामिल हों",
+    "You left the queue.": "आपने कतार छोड़ दी।",
+    "Your place has been given to the next person. You can join again anytime.": "आपकी जगह अगले व्यक्ति को दे दी गई है। आप कभी भी फिर से शामिल हो सकते हैं।",
+    "This place is no longer active.": "यह जगह अब सक्रिय नहीं है।",
+    "The visit may have finished, or the shop may have closed the queue for today. Please check with the shop, or join again.": "विज़िट पूरी हो गई होगी, या दुकान ने आज के लिए कतार बंद कर दी होगी। कृपया दुकान से पूछें, या फिर से शामिल हों।",
+    "The shop is ready for you. Please go in": "दुकान आपके लिए तैयार है। कृपया अंदर जाएँ",
+    "Tap this only after your service is done, if the shop forgets.": "यह तभी दबाएँ जब आपकी सेवा पूरी हो जाए, अगर दुकान भूल जाए।",
+    "Today’s regular queue is full. The shop will fit you in if time opens up, but a spot today isn’t guaranteed.": "आज की सामान्य कतार भर गई है। समय मिलने पर दुकान आपको शामिल करेगी, लेकिन आज जगह की गारंटी नहीं है।",
+    "We’ll keep your place. This page updates on its own — keep it open or come back to this link.": "हम आपकी जगह सुरक्षित रखेंगे। यह पेज अपने आप अपडेट होता है — इसे खुला रखें या इस लिंक पर वापस आएँ।",
+    "Thank you for visiting. We hope you didn’t have to wait long.": "आने के लिए धन्यवाद। उम्मीद है आपको ज़्यादा इंतज़ार नहीं करना पड़ा।",
+    "The shop couldn’t reach you, so this place was closed. Please talk to the shop — they can add you again.": "दुकान आप तक नहीं पहुँच पाई, इसलिए यह जगह बंद कर दी गई। कृपया दुकान से बात करें — वे आपको फिर से जोड़ सकते हैं।",
 
     // Administrator sign in
     "YOUARENEXT ADMIN": "YOUARENEXT एडमिन",
@@ -592,6 +620,10 @@
 
   // Parameterized strings: [pattern, replacement] applied to the trimmed text.
   const PATTERNS = [
+    [/^Token (\d+)$/, "टोकन $1"],
+    [/^— token (\d+)\.$/, "— टोकन $1।"],
+    [/^Walk-in added to the queue\. Token (\d+)\.$/, "वॉक-इन कतार में जोड़ दिया गया है। टोकन $1।"],
+    [/^Added to the buffer waitlist — today's queue is full\. Token (\d+)\.$/, "बफ़र प्रतीक्षा सूची में जोड़ दिया गया है — आज की कतार भर गई है। टोकन $1।"],
     [/^~(\d+) min$/, "~$1 मिनट"],
     [/^(\d+) min$/, "$1 मिनट"],
     [/^(\d+) people$/, "$1 लोग"],

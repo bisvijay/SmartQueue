@@ -262,7 +262,13 @@
                       {% if provider.id|string in joined_ids %}You’re in line ✓{% elif provider.queueFrozen %}Queue frozen{% elif provider.status == 'Open' %}Join queue <span aria-hidden="true">↗</span>{% else %}Queue paused{% endif %}
                     </button>
                     {% elif not current_user %}
-                    <a class="button button-dark" href="{{ url_for('login') }}">Log in to join</a>
+                    {% if provider.queueFrozen %}
+                    <button class="button button-dark" type="button" disabled>Queue frozen</button>
+                    {% elif provider.status == 'Open' %}
+                    <a class="button button-dark" href="{{ url_for('public_walk_in', provider_id=provider.id) }}">Join queue <span aria-hidden="true">↗</span></a>
+                    {% else %}
+                    <button class="button button-dark" type="button" disabled>Queue paused</button>
+                    {% endif %}
                     {% endif %}
                   </div>
                 </div>
@@ -372,7 +378,7 @@
             <div id="queue-rows" aria-live="polite" data-service-duration="{{ provider.serviceDuration|default(15) }}">
               {% for entry in provider_queue %}
               <div class="queue-table-row" data-queue-id="{{ entry.id }}">
-                <div class="customer-cell"><span class="customer-avatar avatar-{{ loop.index0 % 5 + 1 }}">{{ entry.customerName[:2]|upper }}</span><span><strong data-i18n-name>{{ entry.customerName }}</strong><small class="customer-contact">{% if entry.customerPhone %}{{ entry.customerPhone }}{% endif %}{% if entry.customerPhone and entry.customerEmail %} · {% endif %}{% if entry.customerEmail %}{{ entry.customerEmail }}{% endif %}{% if entry.customerAddress %} · {{ entry.customerAddress }}{% endif %}{% if not entry.customerPhone and not entry.customerEmail and not entry.customerAddress and not entry.customerService %}{% if entry.status == 'serving' %}Service in progress{% else %}Joined {{ entry.createdAt[:16]|replace('T', ' ') }}{% endif %}{% endif %}</small></span></div>
+                <div class="customer-cell"><span class="customer-avatar avatar-{{ loop.index0 % 5 + 1 }}">{{ entry.customerName[:2]|upper }}</span><span><strong data-i18n-name>{{ entry.customerName }}</strong>{% if entry.tokenNumber %} <span class="token-badge">Token {{ entry.tokenNumber }}</span>{% endif %}<small class="customer-contact">{% if entry.customerPhone %}{{ entry.customerPhone }}{% endif %}{% if entry.customerPhone and entry.customerEmail %} · {% endif %}{% if entry.customerEmail %}{{ entry.customerEmail }}{% endif %}{% if entry.customerAddress %} · {{ entry.customerAddress }}{% endif %}{% if not entry.customerPhone and not entry.customerEmail and not entry.customerAddress and not entry.customerService %}{% if entry.status == 'serving' %}Service in progress{% else %}Joined {{ entry.createdAt[:16]|replace('T', ' ') }}{% endif %}{% endif %}</small></span></div>
                 <span class="service-cell">{% if entry.customerService %}{% for name in entry.customerService.split(', ') %}<span class="service-pill">{{ name }}</span>{% endfor %}{% else %}—{% endif %}</span>
                 <span class="wait-cell">{% if entry.status == 'serving' %}Now{% else %}~{{ entry.estimatedWait }} min{% endif %}</span>
                 <span class="predicted-cell">{% if entry.status == 'waiting' and entry.predictedTurnLabel %}{{ entry.predictedTurnLabel }}{% else %}—{% endif %}</span>
@@ -489,10 +495,13 @@
             <div class="dashboard-card-heading"><div><p class="eyebrow">IN PERSON</p><h2>Add walk-in</h2></div></div>
             {% if provider.approvalStatus == 'approved' %}
             <form class="provider-settings-form" id="walk-in-form">
-              <label>Customer name<input name="name" maxlength="100" autocomplete="name" required /></label>
-              <label>Email address <small>Enter an email, a phone, or both</small><input name="email" type="email" maxlength="254" autocomplete="email" /></label>
-              <label>Phone number <small>Indian numbers default to +91; use +country code otherwise</small><input name="phone" type="tel" maxlength="24" autocomplete="tel" placeholder="98765 43210" /></label>
-              <label>Address (optional)<input name="address" maxlength="200" autocomplete="street-address" /></label>
+              <label>Customer name <small>(optional)</small><input name="name" maxlength="100" autocomplete="name" placeholder="Leave blank for a token number" /></label>
+              <details class="walkin-contact-details">
+                <summary>Add contact details (optional)</summary>
+                <label>Email address<input name="email" type="email" maxlength="254" autocomplete="email" /></label>
+                <label>Phone number <small>Indian numbers default to +91; use +country code otherwise</small><input name="phone" type="tel" maxlength="24" autocomplete="tel" placeholder="98765 43210" /></label>
+                <label>Address<input name="address" maxlength="200" autocomplete="street-address" /></label>
+              </details>
               <div class="walkin-service-picker">
                 <span class="walkin-service-label">Service <small>You can pick more than one</small></span>
                 <div class="join-services-list">

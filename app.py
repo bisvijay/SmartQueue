@@ -1,10 +1,12 @@
 import base64
+import hashlib
 import io
 import json
 import logging
 import os
 import re
 import secrets
+import threading
 import time
 import uuid
 from io import BytesIO
@@ -127,6 +129,13 @@ def create_app(test_config=None):
     )
     app.config["POSTGRES_ENABLED"] = isinstance(store, PostgresStore)
     app.extensions["smartqueue_store"] = store
+    # Anonymous (no sign-in) joins are rate-limited per client IP so a bot
+    # cannot flood a shop's queue. In-memory on purpose: the limits are
+    # generous flood guardrails, not billing counters, and resetting them
+    # on deploy is harmless. Keys are salted IP hashes, never raw IPs.
+    public_join_attempts = {}
+    public_join_lock = threading.Lock()
+    public_join_salt = secrets.token_hex(16)
     log = configure_logging(app.config["DATA_DIR"], app.config.get("LOG_FILE") or None)
     log.info(
         "SmartQueue app created: store=%s",
@@ -614,7 +623,7 @@ def create_app(test_config=None):
             customer_id = entry.get("customerId")
             customer = store.get("users", customer_id) if isinstance(customer_id, str) else None
             visible = {
-                **entry,
+                **{key: value for key, value in entry.items() if key not in {"publicToken", "deviceId"}},
                 "customerName": customer.get("name", "Customer") if customer else entry.get("customerName", "Customer"),
                 "customerEmail": customer.get("email") if customer else entry.get("email"),
                 "customerPhone": customer.get("phone") if customer else entry.get("phone"),
@@ -655,7 +664,111 @@ def create_app(test_config=None):
             selected = [services[0] if services else "General service"]
         return ", ".join(selected)
 
-    def create_walk_in_entry(provider, body):
+    def next_token_number(provider):
+        """Next daily token number for a provider (1, 2, 3, ... per local
+        day). Callers hold the provider lock, so concurrent joins cannot
+        take the same number."""
+        today = provider_local_now(provider).date()
+        count = 0
+        for entry in store.list("queues"):
+            if str(entry.get("providerId")) != str(provider["id"]):
+                continue
+            created = entry.get("createdAt")
+            if not isinstance(created, str):
+                continue
+            try:
+                moment = datetime.fromisoformat(created)
+            except ValueError:
+                continue
+            if moment.tzinfo is None:
+                moment = moment.replace(tzinfo=timezone.utc)
+            if provider_local_now(provider, moment).date() == today:
+                count += 1
+        return count + 1
+
+    def client_ip_hash():
+        forwarded = request.headers.get("X-Forwarded-For", "")
+        # Render's proxy appends the real client IP last; earlier entries
+        # can be spoofed by the client, the last one cannot.
+        ip = forwarded.rsplit(",", 1)[-1].strip() if forwarded else (request.remote_addr or "")
+        return hashlib.sha256(f"{public_join_salt}:{ip}".encode()).hexdigest()[:16]
+
+    def public_join_rate_limited(provider_id):
+        now = time.time()
+        ip_hash = client_ip_hash()
+        with public_join_lock:
+            for key, limit in (
+                (("ip", ip_hash), 20),
+                (("ip-provider", ip_hash, str(provider_id)), 8),
+            ):
+                recent = [stamp for stamp in public_join_attempts.get(key, []) if now - stamp < 3600]
+                public_join_attempts[key] = recent
+                if len(recent) >= limit:
+                    return True
+        return False
+
+    def record_public_join(provider_id):
+        now = time.time()
+        ip_hash = client_ip_hash()
+        with public_join_lock:
+            for key in (("ip", ip_hash), ("ip-provider", ip_hash, str(provider_id))):
+                public_join_attempts.setdefault(key, []).append(now)
+
+    def device_cookie_id():
+        value = request.cookies.get("sq_device", "")
+        return value if CLIENT_ID.fullmatch(value) else None
+
+    def find_queue_by_public_token(token):
+        if not isinstance(token, str) or not CLIENT_ID.fullmatch(token):
+            return None
+        for entry in store.list("queues"):
+            stored = entry.get("publicToken")
+            if isinstance(stored, str) and secrets.compare_digest(stored, token):
+                return entry
+        return None
+
+    def queue_status_view(entry):
+        """Customer-facing state for one queue entry: position, people
+        ahead, estimated wait. Used by the private status link page."""
+        provider = store.get("providers", str(entry["providerId"]))
+        view = {
+            "status": entry.get("status"),
+            "buffer": bool(entry.get("buffer")),
+            "tokenNumber": entry.get("tokenNumber"),
+            "customerName": entry.get("customerName"),
+            "service": entry.get("service"),
+            "providerId": str(entry["providerId"]),
+            "providerName": provider.get("name") if provider else None,
+            "position": None,
+            "peopleAhead": 0,
+            "wait": 0,
+            "predictedTurnLabel": None,
+        }
+        if provider is None or entry.get("status") not in {"waiting", "serving"}:
+            return view
+        active = active_provider_queues(entry["providerId"])
+        position = next(
+            (index for index, item in enumerate(active) if item["id"] == entry["id"]),
+            None,
+        )
+        if position is None:
+            return view
+        wait = total_wait_minutes(provider, active[:position])
+        view["peopleAhead"] = sum(
+            1 for item in active[:position] if item.get("status") == "waiting"
+        )
+        view["wait"] = wait
+        view["position"] = "Now" if entry.get("status") == "serving" else position + 1
+        if entry.get("status") == "waiting":
+            turn = datetime.now(timezone.utc) + timedelta(minutes=wait)
+            view["predictedTurnLabel"] = format_local_time(provider, turn)
+        return view
+
+    def create_walk_in_entry(provider, body, source="walk-in", device_id=None):
+        # Joining must be nearly effortless: name and contact details are
+        # optional (the daily token number identifies the customer), and
+        # no account is needed. `source` is "qr" for the public join page
+        # and "walk-in" when the provider adds someone from the dashboard.
         if not isinstance(body, dict):
             raise ApiError(400, "Request body must be an object.")
         if set(body) - {"name", "email", "phone", "address", "service", "services"}:
@@ -669,11 +782,11 @@ def create_app(test_config=None):
             raise ApiError(409, "This queue is frozen right now. Please try again later.")
         apply_day_rollover(provider)
 
-        name = body.get("name")
-        if not isinstance(name, str) or not name.strip() or len(name.strip()) > 100:
-            raise ApiError(400, "Enter a customer name (up to 100 characters).")
-        email_input = body.get("email", "")
-        phone_input = body.get("phone", "")
+        name = body.get("name") or ""
+        if not isinstance(name, str) or len(name.strip()) > 100:
+            raise ApiError(400, "Name must be no longer than 100 characters.")
+        email_input = body.get("email") or ""
+        phone_input = body.get("phone") or ""
         if not isinstance(email_input, str) or not isinstance(phone_input, str):
             raise ApiError(400, "Enter a valid email address or phone number.")
         email = normalized_email(email_input.strip()) if email_input.strip() else None
@@ -682,10 +795,8 @@ def create_app(test_config=None):
             raise ApiError(400, "Enter a valid email address.")
         if phone_input.strip() and not phone:
             raise ApiError(400, "Enter a valid international phone number, including the + country code.")
-        if not email and not phone:
-            raise ApiError(400, "Enter an email address, a phone number, or both.")
 
-        address = body.get("address", "")
+        address = body.get("address") or ""
         if not isinstance(address, str) or len(address.strip()) > 200:
             raise ApiError(400, "Address must be no longer than 200 characters.")
         requested = body.get("services")
@@ -699,16 +810,19 @@ def create_app(test_config=None):
         is_buffer = not entry_fits_capacity(
             provider, active_queues, visit_minutes(provider, service)
         )
+        token_number = next_token_number(provider)
         entry = {
             "id": str(uuid.uuid4()),
             "customerId": None,
             "providerId": provider["id"],
-            "customerName": name.strip(),
+            "customerName": name.strip() or f"Token {token_number}",
             "email": email,
             "phone": phone,
             "address": address.strip(),
             "service": service.strip(),
-            "source": "walk-in",
+            "source": source,
+            "tokenNumber": token_number,
+            "publicToken": secrets.token_urlsafe(24),
             "peopleAhead": len(active_queues),
             "wait": wait_minutes,
             "status": "waiting",
@@ -717,6 +831,8 @@ def create_app(test_config=None):
             "predictedTurnAt": (now_utc + timedelta(minutes=wait_minutes)).isoformat(),
             "createdAt": now_utc.isoformat(),
         }
+        if device_id:
+            entry["deviceId"] = device_id
         store.create("queues", entry["id"], entry, entry)
         log.info(
             "queue.walk_in queue=%s provider=%s service=%s",
@@ -2167,43 +2283,175 @@ def create_app(test_config=None):
         response.headers["X-Content-Type-Options"] = "nosniff"
         return response
 
+    def active_device_entry(provider_id, device_id):
+        if not device_id:
+            return None
+        return next(
+            (
+                entry
+                for entry in store.list("queues")
+                if str(entry.get("providerId")) == str(provider_id)
+                and entry.get("deviceId") == device_id
+                and entry.get("status") in {"waiting", "serving"}
+                and entry.get("publicToken")
+            ),
+            None,
+        )
+
     @app.route("/providers/<provider_id>/walk-in", methods=["GET", "POST"])
     def public_walk_in(provider_id):
         provider = require_provider(provider_id)
         ensure_provider_approved(provider)
+        device_id = device_cookie_id()
         if request.method == "GET":
             return render_template(
                 "walk_in.html",
                 provider=provider,
-                success=request.args.get("joined") in {"1", "buffer"},
-                buffer=request.args.get("joined") == "buffer",
+                existing=active_device_entry(provider_id, device_id),
                 error=None,
             )
+        if request.form.get("website", "").strip():
+            # Honeypot: real visitors never see or fill this field, so a
+            # value here means a bot. Store nothing, show the form again.
+            return redirect(url_for("public_walk_in", provider_id=provider_id), code=303)
+        if request.form.get("another") != "1":
+            existing = active_device_entry(provider_id, device_id)
+            if existing:
+                return redirect(
+                    url_for("queue_status", token=existing["publicToken"]), code=303
+                )
+        if public_join_rate_limited(provider_id):
+            return render_template(
+                "walk_in.html",
+                provider=provider,
+                existing=None,
+                error="Too many joins from this device right now. Please wait a little, or ask at the counter.",
+            ), 429
+        new_device_id = device_id or secrets.token_urlsafe(18)
         try:
             with store.transaction():
                 provider = require_provider(provider_id)
                 body = request.form.to_dict()
-                body.pop("csrf_token", None)
+                for field in ("csrf_token", "website", "another"):
+                    body.pop(field, None)
                 selected_services = request.form.getlist("services")
                 if selected_services:
                     body["services"] = selected_services
-                entry = create_walk_in_entry(provider, body)
+                entry = create_walk_in_entry(
+                    provider, body, source="qr", device_id=new_device_id
+                )
         except ApiError as error:
             return render_template(
                 "walk_in.html",
                 provider=provider,
-                success=False,
-                buffer=False,
+                existing=None,
                 error=str(error),
             ), error.status
-        return redirect(
-            url_for(
-                "public_walk_in",
-                provider_id=provider_id,
-                joined="buffer" if entry.get("buffer") else "1",
-            ),
-            code=303,
+        record_public_join(provider_id)
+        response = redirect(
+            url_for("queue_status", token=entry["publicToken"]), code=303
         )
+        if not device_id:
+            response.set_cookie(
+                "sq_device",
+                new_device_id,
+                max_age=365 * 24 * 60 * 60,
+                httponly=True,
+                samesite="Lax",
+                secure=request.is_secure
+                or request.headers.get("X-Forwarded-Proto") == "https",
+            )
+        return response
+
+    @app.get("/queue/<token>")
+    def queue_status(token):
+        entry = find_queue_by_public_token(token)
+        if entry is not None and entry.get("status") in {"waiting", "serving"}:
+            # A place left over from yesterday should not still look
+            # active this morning; run the same day rollover the
+            # dashboard and account views run.
+            with store.transaction():
+                store.lock_providers([entry["providerId"]])
+                provider = store.get("providers", str(entry["providerId"]))
+                if provider is not None and apply_day_rollover(provider):
+                    refresh_provider_metrics(provider)
+                    store.put("providers", str(provider["id"]), provider, provider)
+            entry = store.get("queues", entry["id"]) or entry
+        if entry is None:
+            return render_template(
+                "queue_status.html",
+                view=None,
+                token=token,
+                left=request.args.get("left") == "1",
+            )
+        return render_template(
+            "queue_status.html",
+            view=queue_status_view(entry),
+            token=token,
+            left=False,
+        )
+
+    @app.get("/api/queue-status/<token>")
+    def queue_status_api(token):
+        entry = find_queue_by_public_token(token)
+        if entry is None:
+            raise ApiError(404, "This place in line is no longer active.")
+        return jsonify(queue_status_view(entry))
+
+    @app.post("/queue/<token>/leave")
+    def queue_status_leave(token):
+        entry = find_queue_by_public_token(token)
+        if entry is None or entry.get("status") != "waiting":
+            return redirect(url_for("queue_status", token=token), code=303)
+        with store.transaction():
+            store.lock_providers([entry["providerId"]])
+            fresh = store.get("queues", entry["id"])
+            if (
+                fresh
+                and fresh.get("publicToken") == token
+                and fresh.get("status") == "waiting"
+            ):
+                provider = require_provider(str(fresh["providerId"]))
+                store.delete("queues", fresh["id"])
+                log.info(
+                    "queue.leave queue=%s customer=anonymous provider=%s",
+                    fresh["id"],
+                    fresh["providerId"],
+                )
+                promote_buffer_entries(provider)
+                refresh_provider_metrics(provider)
+                store.put("providers", str(provider["id"]), provider, provider)
+        return redirect(url_for("queue_status", token=token, left=1), code=303)
+
+    @app.post("/queue/<token>/complete")
+    def queue_status_complete(token):
+        entry = find_queue_by_public_token(token)
+        if entry is None or entry.get("status") != "serving":
+            return redirect(url_for("queue_status", token=token), code=303)
+        with store.transaction():
+            store.lock_providers([entry["providerId"]])
+            fresh = store.get("queues", entry["id"])
+            if (
+                fresh
+                and fresh.get("publicToken") == token
+                and fresh.get("status") == "serving"
+            ):
+                provider = require_provider(str(fresh["providerId"]))
+                fresh["status"] = "completed"
+                fresh["completedAt"] = datetime.now(timezone.utc).isoformat()
+                fresh["completedBy"] = "customer"
+                store.put("queues", fresh["id"], fresh, fresh)
+                # No service-time recording, same as account self-complete:
+                # the elapsed time may include the shop's delay.
+                promote_buffer_entries(provider)
+                refresh_provider_metrics(provider)
+                store.put("providers", str(provider["id"]), provider, provider)
+                log.info(
+                    "queue.complete_by_customer queue=%s customer=anonymous provider=%s",
+                    fresh["id"],
+                    fresh["providerId"],
+                )
+        return redirect(url_for("queue_status", token=token), code=303)
 
     @app.get("/api/providers/<provider_id>/queues")
     def list_provider_queues(provider_id):
@@ -2733,6 +2981,8 @@ def create_app(test_config=None):
                 "customerId": user["id"],
                 "providerId": provider["id"],
                 "service": service,
+                "tokenNumber": next_token_number(provider),
+                "publicToken": secrets.token_urlsafe(24),
                 "peopleAhead": len(active_queues),
                 "wait": wait_minutes,
                 "status": "waiting",
@@ -2877,7 +3127,13 @@ def create_app(test_config=None):
         with store.transaction():
             _, provider = require_owned_provider(provider_id)
             entry = create_walk_in_entry(provider, body)
-            return jsonify(queue=entry, providers=store.list("providers")), 201
+            # The customer's private status token stays with the customer.
+            visible = {
+                key: value
+                for key, value in entry.items()
+                if key not in {"publicToken", "deviceId"}
+            }
+            return jsonify(queue=visible, providers=store.list("providers")), 201
 
     @app.patch("/api/admin/providers/<provider_id>/approval")
     def update_provider_approval(provider_id):

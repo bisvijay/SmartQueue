@@ -405,6 +405,19 @@ h1, h2, h3, p { margin-top: 0; }
 .public-walkin-success { display: flex; align-items: center; gap: 14px; padding: 12px 0; }
 .public-walkin-success h1 { font-size: 25px; }
 .public-walkin-success p { margin: 7px 0 0; color: #7d867b; font-size: 11px; }
+.public-walkin-existing { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin: 14px 0 4px; padding: 12px 14px; border: 1px solid #dfe8dc; border-radius: 7px; background: #f2f7f0; font-size: 12px; }
+.public-walkin-existing p { margin: 0; }
+.public-walkin-join { width: 100%; min-height: 48px; font-size: 13px; }
+.queue-token { display: flex; align-items: baseline; gap: 10px; margin: 14px 0 4px; color: #59665a; font-size: 12px; font-weight: 700; letter-spacing: .4px; text-transform: uppercase; }
+.queue-token strong { color: var(--accent-text); font-family: var(--display); font-size: 44px; font-weight: 700; letter-spacing: -1.5px; line-height: 1; }
+.queue-status-stats { flex-wrap: wrap; margin: 16px 0 6px; }
+.queue-status-note { margin: 12px 0 0; color: #899188; font-size: 11px; text-align: center; }
+.token-badge { display: inline-block; margin-left: 6px; padding: 1px 7px; border: 1px solid #dfe8dc; border-radius: 999px; background: #f2f7f0; color: #4c6b4a; font-size: 9px; font-weight: 700; vertical-align: 2px; white-space: nowrap; }
+.walkin-contact-details { display: grid; gap: 14px; }
+.walkin-contact-details summary { color: #59665a; font-size: 11px; font-weight: 700; cursor: pointer; }
+.walkin-contact-details label { display: grid; gap: 6px; color: #59665a; font-size: 11px; font-weight: 700; }
+.walkin-contact-details label small { color: #899188; font-size: 9px; font-weight: 400; }
+.walkin-contact-details input { width: 100%; min-height: 40px; padding: 0 10px; border: 1px solid #e5e8e2; border-radius: 5px; background: white; color: #343c35; font: inherit; font-size: 12px; }
 .login-register-link { margin: 20px 0 0; color: #737b73; font-size: 10px; text-align: center; }
 .login-register-link a { color: var(--accent-text); font-weight: 700; }
 .reset-security-note { margin: 14px 0 0; padding: 11px 12px; border-radius: 5px; background: #f7f2e7; color: #756d55; font-size: 9px; line-height: 1.5; }

@@ -488,6 +488,9 @@
         const customerText = document.createElement("span");
         const nameElement = appendText(customerText, "strong", "", entry.customerName || "Customer");
         nameElement.setAttribute("data-i18n-name", "");
+        if (entry.tokenNumber) {
+          appendText(customerText, "span", "token-badge", `Token ${entry.tokenNumber}`);
+        }
         const details = [entry.customerPhone, entry.customerEmail, entry.customerAddress].filter(Boolean).join(" · ")
           || (entry.status === "serving" ? "Service in progress" : "Customer");
         appendText(customerText, "small", "customer-contact", details);
@@ -701,7 +704,8 @@
         form.reset();
         selectQueueFilter("active");
         await refreshProviderQueue();
-        showNotice(result.queue?.buffer ? "Added to the buffer waitlist — today's queue is full." : "Walk-in added to the queue.");
+        const tokenLabel = result.queue?.tokenNumber ? ` Token ${result.queue.tokenNumber}.` : "";
+        showNotice(result.queue?.buffer ? `Added to the buffer waitlist — today's queue is full.${tokenLabel}` : `Walk-in added to the queue.${tokenLabel}`);
       } catch (error) {
         showNotice(error.message, true);
       } finally {
