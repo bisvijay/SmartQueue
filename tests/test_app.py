@@ -2846,6 +2846,60 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(joined.status_code, 201)
         self.assertEqual(joined.json["queue"]["predictedWaitMinutes"], 1)
 
+    def test_forgotten_completion_does_not_poison_wait_estimates(self):
+        provider_user = self.create_account("provider", "forgot-owner@example.com")
+        provider_id = str(provider_user["providerId"])
+        self.create_account("customer", "forgot-customer@example.com")
+
+        self.relogin("forgot-customer@example.com")
+        joined = self.client.post("/api/queues", json={"providerId": provider_id, "services": ["Cut"]})
+        self.assertEqual(joined.status_code, 201)
+        queue_id = joined.json["queue"]["id"]
+        self.client.post("/logout")
+        self.relogin("forgot-owner@example.com")
+        served = self.client.patch(
+            f"/api/providers/{provider_id}/queues/{queue_id}",
+            json={"action": "serve"},
+        )
+        self.assertEqual(served.status_code, 200)
+        # The shop forgets to complete the visit for three days.
+        entry = self.store.get("queues", queue_id)
+        started = datetime.fromisoformat(entry["startedAt"]) - timedelta(days=3)
+        entry["startedAt"] = started.isoformat()
+        self.store.put("queues", queue_id, entry, entry)
+        completed = self.client.patch(
+            f"/api/providers/{provider_id}/queues/{queue_id}",
+            json={"action": "complete"},
+        )
+        self.assertEqual(completed.status_code, 200)
+
+        provider = self.store.get("providers", provider_id)
+        self.assertFalse(provider.get("overallStats"))
+        self.assertFalse(provider.get("serviceStats"))
+
+    def test_poisoned_stored_averages_fall_back_to_configured_times(self):
+        provider_user = self.create_account("provider", "poison-owner@example.com")
+        provider_id = str(provider_user["providerId"])
+        # Simulate averages poisoned before the cap existed (the live
+        # Mangalam listing showed a ~3851-minute estimated wait).
+        provider = self.store.get("providers", provider_id)
+        provider["overallStats"] = {"avg": 3850.9, "count": 3}
+        provider["serviceStats"] = {"Cut": {"avg": 4993.6, "count": 3}}
+        self.store.put("providers", provider_id, provider, provider)
+
+        self.relogin("poison-owner@example.com")
+        walk_in = self.client.post(f"/api/providers/{provider_id}/walk-ins", json={
+            "name": "Walk In", "service": "Cut",
+        })
+        self.assertEqual(walk_in.status_code, 201, walk_in.get_data(as_text=True))
+        queues = self.client.get(f"/api/providers/{provider_id}/queues").json["queues"]
+        self.assertEqual(queues[0]["duration"], 15)
+        listed = next(
+            item for item in self.client.get("/api/providers").json
+            if str(item["id"]) == provider_id
+        )
+        self.assertEqual(listed["wait"], 15)
+
     def test_hindi_name_transliteration_assets(self):
         script = self.client.get("/static/i18n.js")
         self.assertEqual(script.status_code, 200)

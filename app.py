@@ -95,6 +95,11 @@ DEFAULT_PROVIDER_TIMEZONE = "Asia/Kolkata"
 # Measured per-service averages only take over from the configured times once
 # enough real services have been recorded for them to be meaningful.
 MIN_STAT_SAMPLES = 3
+# A counter service longer than this means the shop forgot to mark the visit
+# complete (it sat "serving" for hours or days). Such durations must never be
+# learned into the averages, and a stored average above this is treated as
+# poisoned data and ignored, so estimates fall back to configured times.
+MAX_MEASURED_SERVICE_MINUTES = 480
 TIME_INPUT = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 AD_PLACEMENTS = {"home", "dashboard"}
 AD_CONTENT_TYPES = {"image", "video", "text"}
@@ -311,7 +316,7 @@ def create_app(test_config=None):
             count = int(raw.get("count"))
         except (TypeError, ValueError):
             return None
-        if avg <= 0 or count <= 0:
+        if avg <= 0 or count <= 0 or avg > MAX_MEASURED_SERVICE_MINUTES:
             return None
         return {"avg": avg, "count": count}
 
@@ -577,6 +582,17 @@ def create_app(test_config=None):
         except (TypeError, ValueError):
             return
         if duration <= 0:
+            return
+        if duration > MAX_MEASURED_SERVICE_MINUTES:
+            # The shop almost certainly forgot to complete this visit when
+            # the customer actually left; learning from it would poison
+            # every future wait estimate.
+            log.info(
+                "queue.service_time_ignored queue=%s provider=%s actual_minutes=%.1f",
+                entry["id"],
+                provider["id"],
+                duration,
+            )
             return
         estimated = visit_minutes(provider, entry.get("service"))
         names = service_names(entry.get("service")) or ["General service"]
