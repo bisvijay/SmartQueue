@@ -623,6 +623,11 @@ def create_app(test_config=None):
         provider["wait"] = total_wait_minutes(provider, active)
         return provider
 
+    def with_live_metrics(provider):
+        """Copy of a provider record with people/wait recomputed from the
+        live queue, so public listings never show stale stored numbers."""
+        return refresh_provider_metrics(dict(provider))
+
     def provider_queue_view(provider, entries=None):
         if entries is None:
             entries = active_provider_queues(provider["id"])
@@ -1600,6 +1605,7 @@ def create_app(test_config=None):
         ]
         for listed in providers:
             listed["hours"] = provider_display_hours(listed)
+            refresh_provider_metrics(listed)
         my_queues = []
         reviewable_visits = []
         queue_history = {"completed": [], "removed": [], "dequeued": []}
@@ -2276,7 +2282,7 @@ def create_app(test_config=None):
     @app.get("/api/providers")
     def list_providers():
         return jsonify([
-            provider_with_contact(provider)
+            with_live_metrics(provider_with_contact(provider))
             for provider in store.list("providers")
             if provider_approval_status(provider) == "approved"
             and not provider_is_private(provider)

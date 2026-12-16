@@ -2894,11 +2894,19 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(walk_in.status_code, 201, walk_in.get_data(as_text=True))
         queues = self.client.get(f"/api/providers/{provider_id}/queues").json["queues"]
         self.assertEqual(queues[0]["duration"], 15)
+        # Stored metrics go stale; public listings must recompute live.
+        provider = self.store.get("providers", provider_id)
+        provider["wait"] = 3851
+        provider["people"] = 99
+        self.store.put("providers", provider_id, provider, provider)
         listed = next(
             item for item in self.client.get("/api/providers").json
             if str(item["id"]) == provider_id
         )
         self.assertEqual(listed["wait"], 15)
+        self.assertEqual(listed["people"], 1)
+        home = self.client.get("/")
+        self.assertNotIn(b"3851", home.data)
 
     def test_hindi_name_transliteration_assets(self):
         script = self.client.get("/static/i18n.js")
