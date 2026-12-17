@@ -829,6 +829,120 @@ class ApiTests(unittest.TestCase):
         )
         self.assertIn("arrivedAt", counter)
 
+    def test_undo_pack_arrived_move_unserve_and_restore_completed(self):
+        provider_user = self.create_account("provider", "undo-owner@example.com")
+        provider_id = str(provider_user["providerId"])
+        entries = {}
+        for name in ("First Guest", "Second Guest", "Third Guest"):
+            visitor = self.app.test_client()
+            self.assertEqual(
+                self.public_join(visitor, provider_id, {"name": name}).status_code, 303
+            )
+            entries[name] = next(
+                entry for entry in self.store.list("queues")
+                if entry["customerName"] == name
+            )
+        self.login_account("undo-owner@example.com")
+
+        def names():
+            queues = self.client.get(
+                f"/api/providers/{provider_id}/queues"
+            ).json["queues"]
+            return [entry["customerName"] for entry in queues], queues
+
+        # Mark arrived by mistake, then undo it.
+        first_id = entries["First Guest"]["id"]
+        self.client.post(
+            f"/api/providers/{provider_id}/queues/{first_id}/arrived",
+            json={"arrived": True},
+        )
+        _, queues = names()
+        self.assertTrue(queues[0]["arrived"])
+        self.client.post(
+            f"/api/providers/{provider_id}/queues/{first_id}/arrived",
+            json={"arrived": False},
+        )
+        _, queues = names()
+        self.assertFalse(queues[0]["arrived"])
+
+        # Move Third to next, then undo: original order restored.
+        third_id = entries["Third Guest"]["id"]
+        moved = self.client.post(
+            f"/api/providers/{provider_id}/queues/{third_id}/move",
+            json={"target": "next", "reason": "Regular customer"},
+        )
+        self.assertEqual(moved.status_code, 200)
+        order, queues = names()
+        self.assertEqual(order, ["Third Guest", "First Guest", "Second Guest"])
+        self.assertTrue(queues[0]["canUndoMove"])
+        undone = self.client.post(
+            f"/api/providers/{provider_id}/queues/{third_id}/undo-move"
+        )
+        self.assertEqual(undone.status_code, 200)
+        order, queues = names()
+        self.assertEqual(order, ["First Guest", "Second Guest", "Third Guest"])
+        self.assertFalse(queues[2]["canUndoMove"])
+        # Nothing left to undo.
+        self.assertEqual(
+            self.client.post(
+                f"/api/providers/{provider_id}/queues/{third_id}/undo-move"
+            ).status_code,
+            409,
+        )
+
+        # Move down with a reason works too.
+        moved_down = self.client.post(
+            f"/api/providers/{provider_id}/queues/{first_id}/move",
+            json={"target": "end", "reason": "Our mistake"},
+        )
+        self.assertEqual(moved_down.status_code, 200)
+        order, _ = names()
+        self.assertEqual(order, ["Second Guest", "Third Guest", "First Guest"])
+        self.client.post(f"/api/providers/{provider_id}/queues/{first_id}/undo-move")
+        order, _ = names()
+        self.assertEqual(order, ["First Guest", "Second Guest", "Third Guest"])
+
+        # Start service by mistake, send back to waiting (front).
+        self.assertEqual(
+            self.client.post(f"/api/providers/{provider_id}/call-next").status_code, 200
+        )
+        back = self.client.patch(
+            f"/api/providers/{provider_id}/queues/{first_id}",
+            json={"action": "unserve"},
+        )
+        self.assertEqual(back.status_code, 200)
+        order, queues = names()
+        self.assertEqual(order, ["First Guest", "Second Guest", "Third Guest"])
+        self.assertEqual(queues[0]["status"], "waiting")
+
+        # Complete by mistake, restore from completed to end of queue.
+        self.client.post(f"/api/providers/{provider_id}/call-next")
+        self.client.patch(
+            f"/api/providers/{provider_id}/queues/{first_id}",
+            json={"action": "complete"},
+        )
+        order, _ = names()
+        self.assertEqual(order, ["Second Guest", "Third Guest"])
+        restored = self.client.patch(
+            f"/api/providers/{provider_id}/queues/{first_id}",
+            json={"action": "restore"},
+        )
+        self.assertEqual(restored.status_code, 200, restored.get_data(as_text=True))
+        order, queues = names()
+        self.assertEqual(order, ["Second Guest", "Third Guest", "First Guest"])
+        self.assertTrue(queues[-1]["arrived"])
+
+        # Every undo is in the audit trail.
+        report = self.client.get(
+            f"/api/providers/{provider_id}/reports?period=all"
+        ).json["report"]
+        change_types = [change["type"] for change in report["queueChanges"]]
+        for expected in (
+            "arrival_removed", "undo_move", "move_down",
+            "back_to_waiting", "restored_from_completed",
+        ):
+            self.assertIn(expected, change_types)
+
     def test_admin_can_approve_reject_and_provider_can_request_rereview(self):
         provider_owner = self.create_account(
             "provider",

@@ -940,3 +940,4 @@ html[data-theme="peacock"] {
 .queue-change-row { display: flex; justify-content: space-between; gap: 14px; padding: 7px 2px; border-top: 1px solid #eef0ea; font-size: 12px; }
 .queue-change-time { color: #899188; white-space: nowrap; }
 .queue-status-alert { margin: 12px 0 0; padding: 10px 12px; border-radius: 8px; background: #fde8e0; color: #7a2f10; font-size: 12px; text-align: center; }
+button.table-status { border: 0; cursor: pointer; font: inherit; font-size: 8px; font-weight: 700; }

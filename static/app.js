@@ -522,6 +522,10 @@
         action.className = "queue-row-action";
         if (showingCompleted) {
           appendText(action, "span", "table-status completed", "Completed");
+          const restoreButton = appendText(action, "button", "button button-outline queue-action", "Restore to queue");
+          restoreButton.type = "button";
+          restoreButton.dataset.action = "restore";
+          restoreButton.dataset.queueId = entry.id;
         } else if (showingDequeued) {
           appendText(action, "span", "table-status removed", REMOVE_REASON_LABELS[entry.removeReason] || "No-show");
           const button = appendText(action, "button", "button button-outline queue-action", "Restore");
@@ -534,6 +538,10 @@
           button.type = "button";
           button.dataset.action = "complete";
           button.dataset.queueId = entry.id;
+          const backButton = appendText(action, "button", "button button-outline queue-action", "Back to waiting");
+          backButton.type = "button";
+          backButton.dataset.action = "unserve";
+          backButton.dataset.queueId = entry.id;
         } else {
           if (entry.buffer) {
             appendText(action, "span", "table-status buffer", "Buffer waitlist");
@@ -546,7 +554,11 @@
             appendText(action, "span", "table-status late", "Moved to end — late");
           }
           if (entry.arrived) {
-            appendText(action, "span", "table-status arrived", "Arrived ✓");
+            const arrivedBadge = appendText(action, "button", "table-status arrived queue-action", "Arrived ✓");
+            arrivedBadge.type = "button";
+            arrivedBadge.title = "Tap to undo this check-in";
+            arrivedBadge.dataset.action = "unarrive";
+            arrivedBadge.dataset.queueId = entry.id;
           } else if (!entry.buffer) {
             const arrivedButton = appendText(action, "button", "button button-outline queue-action", "Mark arrived");
             arrivedButton.type = "button";
@@ -554,13 +566,20 @@
             arrivedButton.dataset.queueId = entry.id;
           }
           const waitingPosition = waitingPositions.get(entry.id);
-          if (waitingPosition && waitingPosition > 1) {
-            const moveButton = appendText(action, "button", "button button-outline queue-action", "Move up");
+          if (waitingPosition && waitingPositions.size > 1) {
+            const moveButton = appendText(action, "button", "button button-outline queue-action", "Move");
             moveButton.type = "button";
             moveButton.dataset.action = "move";
             moveButton.dataset.queueId = entry.id;
             moveButton.dataset.position = String(waitingPosition);
+            moveButton.dataset.total = String(waitingPositions.size);
             moveButton.dataset.name = entry.customerName || "Customer";
+          }
+          if (entry.canUndoMove) {
+            const undoButton = appendText(action, "button", "button button-outline queue-action", "Undo move");
+            undoButton.type = "button";
+            undoButton.dataset.action = "undo-move";
+            undoButton.dataset.queueId = entry.id;
           }
           const button = appendText(action, "button", "button button-outline queue-action", "Start service");
           button.type = "button";
@@ -693,10 +712,11 @@
       queueRows.querySelector(".move-panel")?.remove();
       const row = button.closest(".queue-table-row");
       const position = Number(button.dataset.position) || 2;
+      const total = Number(button.dataset.total) || position;
       const panel = document.createElement("div");
       panel.className = "move-panel";
-      appendText(panel, "strong", "move-panel-title", `Move ${button.dataset.name || "customer"} up in the queue`);
-      appendText(panel, "p", "move-panel-note", "A reason is required and is saved in Reports, so every upgrade has a justification on record.");
+      appendText(panel, "strong", "move-panel-title", `Move ${button.dataset.name || "customer"} in the queue`);
+      appendText(panel, "p", "move-panel-note", "A reason is required and is saved in Reports, so every move has a justification on record. You can undo the move afterwards.");
       const targetLabel = appendText(panel, "label", "move-panel-field", "Move to");
       const targetSelect = document.createElement("select");
       targetSelect.className = "move-target";
@@ -706,10 +726,12 @@
         option.textContent = label;
         targetSelect.append(option);
       };
-      addOption("next", "Make next");
+      if (position > 1) addOption("next", "Make next");
       if (position > 2) addOption("up", "Move up one place");
-      for (let place = 2; place < position; place += 1) {
-        addOption(String(place), `Position ${place}`);
+      if (position < total - 1) addOption("down", "Move down one place");
+      if (position < total) addOption("end", "Move to end");
+      for (let place = 2; place < total; place += 1) {
+        if (place !== position) addOption(String(place), `Position ${place}`);
       }
       targetLabel.append(targetSelect);
       panel.append(targetLabel);
@@ -745,11 +767,11 @@
       confirmButton.addEventListener("click", async () => {
         const reason = panel.querySelector('input[name="move-reason"]:checked')?.value;
         if (!reason) {
-          showError("Choose a reason for moving this customer up.");
+          showError("Choose a reason for moving this customer.");
           return;
         }
         const rawTarget = targetSelect.value;
-        const target = rawTarget === "next" || rawTarget === "up" ? rawTarget : Number(rawTarget);
+        const target = ["next", "up", "down", "end"].includes(rawTarget) ? rawTarget : Number(rawTarget);
         confirmButton.disabled = true;
         try {
           await api(`/api/providers/${encodeURIComponent(providerId)}/queues/${encodeURIComponent(button.dataset.queueId)}/move`, {
@@ -773,6 +795,34 @@
         openMovePanel(button);
         return;
       }
+      if (button.dataset.action === "unarrive") {
+        if (!window.confirm("Remove the arrived mark for this customer? They will no longer be protected from being moved to the end if late.")) return;
+        button.disabled = true;
+        try {
+          await api(`/api/providers/${encodeURIComponent(providerId)}/queues/${encodeURIComponent(button.dataset.queueId)}/arrived`, {
+            method: "POST",
+            body: JSON.stringify({ arrived: false }),
+          });
+          await refreshProviderQueue();
+        } catch (error) {
+          button.disabled = false;
+          showError(error.message);
+        }
+        return;
+      }
+      if (button.dataset.action === "undo-move") {
+        button.disabled = true;
+        try {
+          await api(`/api/providers/${encodeURIComponent(providerId)}/queues/${encodeURIComponent(button.dataset.queueId)}/undo-move`, {
+            method: "POST",
+          });
+          await refreshProviderQueue();
+        } catch (error) {
+          button.disabled = false;
+          showError(error.message);
+        }
+        return;
+      }
       if (button.dataset.action === "arrived") {
         button.disabled = true;
         try {
@@ -790,6 +840,12 @@
       if (button.dataset.action === "remove") {
         const name = button.closest(".queue-table-row")?.querySelector(".customer-cell strong")?.textContent || "This customer";
         if (!window.confirm(`Remove ${name} from the queue? They will appear in the Dequeued tab and can be restored if they show up.`)) return;
+      }
+      if (button.dataset.action === "unserve") {
+        if (!window.confirm("Send this customer back to the front of the waiting line? Use this if service was started by mistake.")) return;
+      }
+      if (button.dataset.action === "restore" && activeQueueFilter === "completed") {
+        if (!window.confirm("Bring this customer back to the end of the queue? Use this if they were completed by mistake. Their recorded service time stays in the averages.")) return;
       }
       button.disabled = true;
       try {
@@ -1055,8 +1111,12 @@
               const labels = {
                 late_demotion: "Moved to end — late",
                 upgrade: "Moved up by provider",
+                move_down: "Moved down by provider",
+                undo_move: "Move undone",
                 arrived: "Marked arrived",
                 arrival_removed: "Arrival mark removed",
+                back_to_waiting: "Returned to waiting",
+                restored_from_completed: "Restored after completion",
               };
               for (const change of changes) {
                 const row = document.createElement("div");

@@ -423,11 +423,14 @@
                   {% if entry.status == 'serving' %}
                   <span class="table-status next-up">Serving</span>
                   <button class="button button-complete queue-action" data-action="complete" data-queue-id="{{ entry.id }}" type="button">Complete</button>
+                  <button class="button button-outline queue-action" data-action="unserve" data-queue-id="{{ entry.id }}" type="button">Back to waiting</button>
                   {% else %}
                   {% if entry.buffer %}<span class="table-status buffer">Buffer waitlist</span>{% elif entry.carriedOver %}<span class="table-status carried">Carried over</span>{% else %}<span class="table-status waiting">{% if loop.first %}Next up{% else %}Waiting{% endif %}</span>{% endif %}
                   {% if entry.movedToEnd %}<span class="table-status late">Moved to end — late</span>{% endif %}
-                  {% if entry.arrived %}<span class="table-status arrived">Arrived ✓</span>{% elif not entry.buffer %}<button class="button button-outline queue-action" data-action="arrived" data-queue-id="{{ entry.id }}" type="button">Mark arrived</button>{% endif %}
-                  {% if not entry.buffer and waiting_ns.position > 1 %}<button class="button button-outline queue-action" data-action="move" data-queue-id="{{ entry.id }}" data-position="{{ waiting_ns.position }}" data-name="{{ entry.customerName }}" type="button">Move up</button>{% endif %}
+                  {% if entry.arrived %}<button class="table-status arrived queue-action" data-action="unarrive" data-queue-id="{{ entry.id }}" type="button" title="Tap to undo this check-in">Arrived ✓</button>{% elif not entry.buffer %}<button class="button button-outline queue-action" data-action="arrived" data-queue-id="{{ entry.id }}" type="button">Mark arrived</button>{% endif %}
+                  {% set waiting_total = provider_queue|selectattr('status', 'equalto', 'waiting')|rejectattr('buffer')|list|length %}
+                  {% if not entry.buffer and waiting_total > 1 %}<button class="button button-outline queue-action" data-action="move" data-queue-id="{{ entry.id }}" data-position="{{ waiting_ns.position }}" data-total="{{ waiting_total }}" data-name="{{ entry.customerName }}" type="button">Move</button>{% endif %}
+                  {% if entry.canUndoMove %}<button class="button button-outline queue-action" data-action="undo-move" data-queue-id="{{ entry.id }}" type="button">Undo move</button>{% endif %}
                   <button class="button button-outline queue-action" data-action="serve" data-queue-id="{{ entry.id }}" type="button" {% if serving_slots_full %}disabled{% endif %}>Start service</button>
                   <button class="button button-outline queue-action queue-remove" data-action="remove" data-queue-id="{{ entry.id }}" type="button">Remove</button>
                   {% endif %}

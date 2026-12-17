@@ -536,6 +536,7 @@ def create_app(test_config=None):
                 ) + 60
                 entry["lateDemotions"] = int(entry.get("lateDemotions") or 0) + 1
                 entry["demotedAt"] = now_utc.isoformat()
+                entry.pop("lastMove", None)
                 log_order_change(
                     entry, "late_demotion",
                     from_position=index + 1, to_position=len(waiting),
@@ -924,7 +925,9 @@ def create_app(test_config=None):
                 "arrived": bool(entry.get("arrivedAt")),
                 "movedToEnd": bool(entry.get("demotedAt")),
                 "lateDemotions": int(entry.get("lateDemotions") or 0),
+                "canUndoMove": isinstance(entry.get("lastMove"), dict),
             }
+            visible.pop("lastMove", None)
             if entry.get("status") == "serving":
                 visible["estimatedWait"] = 0
             elif entry.get("status") == "waiting":
@@ -3479,6 +3482,7 @@ def create_app(test_config=None):
             entry["startedAt"] = datetime.now(timezone.utc).isoformat()
             entry["arrivedAt"] = entry.get("arrivedAt") or entry["startedAt"]
             entry.pop("demotedAt", None)
+            entry.pop("lastMove", None)
             record_prediction_outcome(entry)
             store.put("queues", entry["id"], entry, entry)
             log.info("queue.call_next queue=%s provider=%s", entry["id"], provider["id"])
@@ -3901,10 +3905,10 @@ def create_app(test_config=None):
         if (
             not isinstance(body, dict)
             or not isinstance(body.get("action"), str)
-            or body["action"] not in {"serve", "complete", "remove", "restore"}
+            or body["action"] not in {"serve", "complete", "remove", "restore", "unserve"}
             or set(body) - {"action", "reason"}
         ):
-            raise ApiError(400, "Choose serve, complete, remove, or restore.")
+            raise ApiError(400, "Choose serve, complete, remove, restore, or unserve.")
         if not CLIENT_ID.fullmatch(queue_id):
             raise ApiError(400, "A valid queue ID is required.")
         with store.transaction():
@@ -3924,7 +3928,20 @@ def create_app(test_config=None):
                 queue["startedAt"] = datetime.now(timezone.utc).isoformat()
                 queue["arrivedAt"] = queue.get("arrivedAt") or queue["startedAt"]
                 queue.pop("demotedAt", None)
+                queue.pop("lastMove", None)
                 record_prediction_outcome(queue)
+            elif body["action"] == "unserve":
+                # Service started by mistake: back to the front of the
+                # waiting line, still checked in.
+                if queue.get("status") != "serving":
+                    raise ApiError(409, "Only a customer currently being served can go back to waiting.")
+                queue["status"] = "waiting"
+                queue.pop("startedAt", None)
+                waiting = waiting_line(active_provider_queues(provider_id))
+                if waiting:
+                    queue["orderKey"] = entry_order_key(waiting[0]) - 60
+                queue["buffer"] = False
+                log_order_change(queue, "back_to_waiting", to_position=1)
             elif body["action"] == "complete":
                 if queue.get("status") != "serving":
                     raise ApiError(409, "Only a customer currently being served can be completed.")
@@ -3948,9 +3965,10 @@ def create_app(test_config=None):
                     provider["id"],
                     reason,
                 )
-            else:  # restore
-                if queue.get("status") != "no_show":
-                    raise ApiError(409, "Only dequeued customers can be brought back.")
+            else:  # restore (from dequeued, or a mistaken completion)
+                if queue.get("status") not in {"no_show", "completed"}:
+                    raise ApiError(409, "Only dequeued or completed customers can be brought back.")
+                was_completed = queue.get("status") == "completed"
                 customer_id = queue.get("customerId")
                 if customer_id and any(
                     entry.get("customerId") == customer_id and entry["id"] != queue["id"]
@@ -3963,8 +3981,12 @@ def create_app(test_config=None):
                 # Restored because they showed up: checked in, end of line.
                 queue["arrivedAt"] = now_utc.isoformat()
                 queue["orderKey"] = now_utc.timestamp()
-                for field in ("startedAt", "completedAt", "endedAt", "removedAt", "removeReason", "carriedOver", "demotedAt"):
+                for field in ("startedAt", "completedAt", "completedBy", "endedAt", "removedAt", "removeReason", "carriedOver", "demotedAt", "lastMove"):
                     queue.pop(field, None)
+                if was_completed:
+                    # The recorded service time stays in the averages;
+                    # only the customer's place is restored.
+                    log_order_change(queue, "restored_from_completed")
                 active = active_provider_queues(provider_id)
                 wait_minutes = total_wait_minutes(provider, active)
                 queue["peopleAhead"] = len(active)
@@ -4034,16 +4056,17 @@ def create_app(test_config=None):
 
     @app.post("/api/providers/<provider_id>/queues/<queue_id>/move")
     def move_queue_entry(provider_id, queue_id):
-        # Provider upgrade with a mandatory justification. The reason is
-        # the fairness guardrail: moving someone up is allowed, silently
-        # is not. Every move lands in the entry's order history and the
-        # Reports queue-changes list.
+        # Provider reorder (up or down) with a mandatory justification.
+        # The reason is the fairness guardrail: moving someone is
+        # allowed, silently is not. Every move lands in the entry's
+        # order history and the Reports queue-changes list, and keeps a
+        # one-step undo snapshot for mistaken clicks.
         body = request.get_json(silent=True)
         if not isinstance(body, dict) or set(body) - {"target", "reason", "note"}:
             raise ApiError(400, "Send a target position and a reason.")
         reason = body.get("reason")
         if not isinstance(reason, str) or reason.strip() not in MOVE_REASONS:
-            raise ApiError(400, "Choose a reason for moving this customer up.")
+            raise ApiError(400, "Choose a reason for moving this customer.")
         note = body.get("note") or ""
         if not isinstance(note, str) or len(note.strip()) > 200:
             raise ApiError(400, "Note must be no longer than 200 characters.")
@@ -4059,7 +4082,7 @@ def create_app(test_config=None):
             if not queue or str(queue.get("providerId")) != provider_id:
                 raise ApiError(404, "Queue entry not found.")
             if queue.get("status") != "waiting" or queue.get("buffer"):
-                raise ApiError(409, "Only waiting customers in the regular queue can be moved up.")
+                raise ApiError(409, "Only waiting customers in the regular queue can be moved.")
             waiting = waiting_line(active_provider_queues(provider_id))
             current = next(
                 (index for index, item in enumerate(waiting) if item["id"] == queue_id),
@@ -4072,17 +4095,32 @@ def create_app(test_config=None):
                 target_index = 0
             elif target == "up":
                 target_index = current - 1
+            elif target == "down":
+                target_index = current + 1
+            elif target == "end":
+                target_index = len(waiting) - 1
             elif isinstance(target, int) and not isinstance(target, bool):
                 target_index = target - 1
             else:
                 raise ApiError(400, "Choose where to move this customer.")
-            if target_index < 0 or target_index >= current:
-                raise ApiError(400, "Choose a position ahead of their current place.")
+            if target_index < 0 or target_index >= len(waiting) or target_index == current:
+                raise ApiError(400, "Choose a different position for this customer.")
+            queue["lastMove"] = {
+                "orderKey": entry_order_key(queue),
+                "from": current + 1,
+                "to": target_index + 1,
+                "at": datetime.now(timezone.utc).isoformat(),
+            }
             if target_index == 0:
                 queue["orderKey"] = entry_order_key(waiting[0]) - 60
+            elif target_index == len(waiting) - 1 and target_index > current:
+                queue["orderKey"] = entry_order_key(waiting[-1]) + 60
             else:
-                before = entry_order_key(waiting[target_index - 1])
-                after = entry_order_key(waiting[target_index])
+                # Neighbours in the line without this entry, so moving
+                # down lands between the right pair too.
+                others = [item for item in waiting if item["id"] != queue_id]
+                before = entry_order_key(others[target_index - 1])
+                after = entry_order_key(others[target_index])
                 if after - before < 0.0001:
                     # Keys squeezed together by repeated moves: respace
                     # the whole line, preserving order, then retry.
@@ -4090,14 +4128,18 @@ def create_app(test_config=None):
                     for offset, item in enumerate(waiting):
                         item["orderKey"] = base + offset * 60
                         store.put("queues", item["id"], item, item)
-                    before = base + (target_index - 1) * 60
-                    after = base + target_index * 60
+                    queue["lastMove"]["orderKey"] = base + current * 60
+                    others = [item for item in waiting if item["id"] != queue_id]
+                    before = entry_order_key(others[target_index - 1])
+                    after = entry_order_key(others[target_index])
                 queue["orderKey"] = (before + after) / 2
-            # They are at the counter asking, so they have arrived.
-            queue["arrivedAt"] = queue.get("arrivedAt") or datetime.now(timezone.utc).isoformat()
-            queue.pop("demotedAt", None)
+            moving_up = target_index < current
+            if moving_up:
+                # They are at the counter asking, so they have arrived.
+                queue["arrivedAt"] = queue.get("arrivedAt") or datetime.now(timezone.utc).isoformat()
+                queue.pop("demotedAt", None)
             log_order_change(
-                queue, "upgrade",
+                queue, "upgrade" if moving_up else "move_down",
                 from_position=current + 1, to_position=target_index + 1,
                 reason=reason.strip(), note=note.strip() or None,
             )
@@ -4107,11 +4149,48 @@ def create_app(test_config=None):
             refresh_provider_metrics(provider)
             store.put("providers", str(provider["id"]), provider, provider)
             log.info(
-                "queue.upgrade queue=%s provider=%s from=%s to=%s reason=%s",
+                "queue.move queue=%s provider=%s from=%s to=%s reason=%s",
                 queue["id"], provider["id"], current + 1, target_index + 1,
                 reason.strip(),
             )
             return jsonify(ok=True, fromPosition=current + 1, toPosition=target_index + 1)
+
+    @app.post("/api/providers/<provider_id>/queues/<queue_id>/undo-move")
+    def undo_queue_move(provider_id, queue_id):
+        # One-step undo for a mistaken reorder: restores the exact order
+        # key from before the last provider move. No reason needed; the
+        # undo itself is logged.
+        if not CLIENT_ID.fullmatch(queue_id):
+            raise ApiError(400, "A valid queue ID is required.")
+        with store.transaction():
+            store.lock_providers([provider_id])
+            _, provider = require_owned_provider(provider_id)
+            queue = store.get("queues", queue_id)
+            if not queue or str(queue.get("providerId")) != provider_id:
+                raise ApiError(404, "Queue entry not found.")
+            last_move = queue.get("lastMove")
+            if queue.get("status") != "waiting" or not isinstance(last_move, dict) \
+                    or not isinstance(last_move.get("orderKey"), (int, float)):
+                raise ApiError(409, "There is no move to undo for this customer.")
+            waiting = waiting_line(active_provider_queues(provider_id))
+            current = next(
+                (index for index, item in enumerate(waiting) if item["id"] == queue_id),
+                None,
+            )
+            queue["orderKey"] = float(last_move["orderKey"])
+            queue.pop("lastMove", None)
+            log_order_change(
+                queue, "undo_move",
+                from_position=(current + 1) if current is not None else None,
+                to_position=last_move.get("from"),
+            )
+            store.put("queues", queue["id"], queue, queue)
+            refresh_predicted_turn(provider, queue)
+            store.put("queues", queue["id"], queue, queue)
+            refresh_provider_metrics(provider)
+            store.put("providers", str(provider["id"]), provider, provider)
+            log.info("queue.undo_move queue=%s provider=%s", queue["id"], provider["id"])
+            return jsonify(ok=True)
 
     @app.post("/api/favorites/<provider_id>")
     def add_favorite(provider_id):
