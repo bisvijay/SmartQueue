@@ -969,3 +969,9 @@ a.signed-in-chip { text-decoration: none; color: inherit; }
   .landing-page { padding: 36px 20px 54px; }
   .seo-section { padding: 44px 20px 50px; }
 }
+.seo-cards article { position: relative; transition: border-color .15s ease, transform .15s ease; }
+.seo-cards article:hover { border-color: #9db894; transform: translateY(-2px); }
+.seo-cards h3 a { color: inherit; text-decoration: none; }
+.seo-cards h3 a::after { content: ""; position: absolute; inset: 0; border-radius: 16px; }
+.seo-cards h3 a:focus-visible::after { outline: 2px solid var(--accent, #2f6b3a); outline-offset: 2px; }
+.seo-card-more { display: inline-block; margin-top: 12px; font-size: 13px; font-weight: 700; color: #2f6b3a; }
