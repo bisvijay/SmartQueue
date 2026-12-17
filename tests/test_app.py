@@ -943,6 +943,64 @@ class ApiTests(unittest.TestCase):
         ):
             self.assertIn(expected, change_types)
 
+    def test_profile_page_updates_name_contact_and_address(self):
+        # Signed out: profile sends you to login.
+        visitor = self.app.test_client()
+        self.assertEqual(visitor.get("/profile").status_code, 302)
+
+        user = self.create_account("customer", "profile-user@example.com")
+        self.create_account("customer", "profile-other@example.com")
+        self.login_account("profile-user@example.com")
+
+        page = self.client.get("/profile")
+        self.assertEqual(page.status_code, 200)
+        self.assertIn(b"YOUR PROFILE", page.data)
+        self.assertIn(b"Jamie Rivera", page.data)
+        # Header chip links to the profile.
+        home = self.client.get("/")
+        self.assertIn(b'href="/profile"', home.data)
+
+        form_page = self.client.get("/profile")
+        token = re.search(
+            r'name="csrf_token" value="([^"]+)"',
+            form_page.get_data(as_text=True),
+        ).group(1)
+        saved = self.client.post("/profile", data={
+            "csrf_token": token,
+            "name": "Jamie R. Updated",
+            "email": "jamie.updated@example.com",
+            "phone": "+91 98765 43210",
+            "address": "12 Station Road",
+            "city": "Bettiah",
+            "state": "Bihar",
+            "postal_code": "845438",
+        })
+        self.assertEqual(saved.status_code, 303, saved.get_data(as_text=True))
+        updated = self.store.get("users", user["id"])
+        self.assertEqual(updated["name"], "Jamie R. Updated")
+        self.assertEqual(updated["email"], "jamie.updated@example.com")
+        self.assertEqual(updated["phone"], "+919876543210")
+        self.assertEqual(updated["address"], "12 Station Road")
+        self.assertEqual(updated["city"], "Bettiah")
+        self.assertEqual(updated["postalCode"], "845438")
+
+        # Someone else's email is rejected; bad PIN too.
+        clash = self.client.post("/profile", data={
+            "csrf_token": token,
+            "name": "Jamie R. Updated",
+            "email": "profile-other@example.com",
+            "phone": "",
+            "address": "",
+            "city": "",
+            "state": "",
+            "postal_code": "123",
+        })
+        self.assertEqual(clash.status_code, 400)
+        self.assertIn(b"valid PIN", clash.data)
+
+        # New email works for login.
+        self.login_account("jamie.updated@example.com")
+
     def test_admin_can_approve_reject_and_provider_can_request_rereview(self):
         provider_owner = self.create_account(
             "provider",

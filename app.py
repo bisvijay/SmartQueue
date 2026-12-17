@@ -2570,6 +2570,89 @@ def create_app(test_config=None):
         log.info("business.added user=%s provider=%s", user["id"], provider["id"])
         return redirect(url_for("home", view="provider"), code=303)
 
+    @app.route("/profile", methods=["GET", "POST"])
+    def profile():
+        user = current_user()
+        if not user:
+            return redirect(url_for("login"))
+        fields = ("name", "email", "phone", "address", "city", "state", "postal_code")
+        if request.method == "GET":
+            form = {
+                "name": user.get("name") or "",
+                "email": user.get("email") or "",
+                "phone": user.get("phone") or "",
+                "address": user.get("address") or "",
+                "city": user.get("city") or "",
+                "state": user.get("state") or "",
+                "postal_code": user.get("postalCode") or "",
+            }
+            return render_template(
+                "profile.html", form=form, errors={},
+                saved=request.args.get("saved") == "1",
+            )
+        form = {
+            key: request.form.get(key, "").strip() for key in fields
+        }
+        form["email"] = form["email"].lower()
+        errors = {}
+        if not form["name"] or len(form["name"]) > 100:
+            errors["name"] = "Enter your name (up to 100 characters)."
+        if form["email"] and not normalized_email(form["email"]):
+            errors["email"] = "Enter a valid email address."
+        normalized_phone_value = ""
+        if form["phone"]:
+            normalized_phone_value = normalized_phone(form["phone"])
+            if not normalized_phone_value:
+                errors["phone"] = "Enter a valid international phone number, including the + country code."
+        if not form["email"] and not form["phone"]:
+            errors["contact"] = "Enter an email address, a phone number, or both."
+        if len(form["address"]) > 200:
+            errors["address"] = "Address must be no longer than 200 characters."
+        for key, label in (("city", "City"), ("state", "State")):
+            if len(form[key]) > 80:
+                errors[key] = f"{label} must be no longer than 80 characters."
+        if form["postal_code"] and not valid_postal_code("", form["postal_code"]):
+            errors["postal_code"] = "Enter a valid PIN / ZIP code."
+        if errors:
+            return render_template(
+                "profile.html", form=form, errors=errors, saved=False,
+            ), 400
+        with store.transaction():
+            fresh = store.get("users", user["id"])
+            if not fresh:
+                return redirect(url_for("login"))
+            others = [
+                other for other in store.list("users")
+                if other.get("id") != user["id"]
+            ]
+            if form["email"] and any(
+                other.get("email") and other["email"].casefold() == form["email"].casefold()
+                for other in others
+            ):
+                errors["email"] = "An account with this email already exists."
+            if normalized_phone_value and any(
+                other.get("phone") == normalized_phone_value for other in others
+            ):
+                errors["phone"] = "An account with this phone number already exists."
+            if errors:
+                return render_template(
+                    "profile.html", form=form, errors=errors, saved=False,
+                ), 409
+            fresh["name"] = form["name"]
+            fresh["email"] = form["email"] or None
+            fresh["phone"] = normalized_phone_value or None
+            fresh["address"] = form["address"]
+            fresh["city"] = form["city"]
+            fresh["state"] = form["state"]
+            fresh["postalCode"] = form["postal_code"]
+            public_account = {
+                key: value for key, value in fresh.items()
+                if key != "passwordHash"
+            }
+            store.put("users", fresh["id"], fresh, public_account)
+        log.info("profile.updated user=%s", user["id"])
+        return redirect(url_for("profile", saved="1"), code=303)
+
     @app.get("/api/providers")
     def list_providers():
         return jsonify([

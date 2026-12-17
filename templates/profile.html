@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#f6f7f4" />
+    <meta name="description" content="Your YouAreNext profile." />
+    <meta name="robots" content="noindex, nofollow" />
+    <meta name="csrf-token" content="{{ csrf_token() }}" />
+    <title>Your profile — YouAreNext</title>
+    <script>try{var t=window.localStorage.getItem("smartqueue.theme");if(t&&t!=="classic")document.documentElement.dataset.theme=t;}catch(e){}</script>
+    <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}" />
+    <script defer src="{{ url_for('static', filename='i18n.js') }}"></script>
+    <script defer src="{{ url_for('static', filename='theme.js') }}"></script>
+    <script defer src="{{ url_for('static', filename='app.js') }}"></script>
+    <link rel="icon" type="image/png" href="{{ url_for('branding_asset', asset_name='favicon.png', v='3') }}" />
+  </head>
+  <body>
+    <div class="app-shell registration-shell">
+      <header class="site-header">
+        <div class="header-inner">
+          <a class="brand" href="{{ url_for('home') }}" aria-label="YouAreNext home">
+            <img class="brand-logo" src="{{ url_for('branding_asset', asset_name='logo.png', v='3') }}" alt="YouAreNext" />
+          </a>
+          <a class="nav-link" href="{{ url_for('home') }}">Back to home</a>
+        </div>
+      </header>
+
+      <main class="registration-page">
+        <section class="registration-card">
+          <div class="registration-heading">
+            <p class="eyebrow">YOUR PROFILE</p>
+            <h1>Your<br /><em>details.</em></h1>
+            <p>Keep your name and contact details up to date. Shops see your name when you join their queue.{% if current_user and current_user.providerId %} Your business contact details are managed separately in your dashboard settings.{% endif %}</p>
+          </div>
+
+          {% if saved %}
+          <div class="registration-success" role="status">
+            <strong>Profile saved.</strong>
+            <span>Your details have been updated.</span>
+          </div>
+          {% endif %}
+          {% if errors %}
+          <div class="registration-errors" role="alert">
+            <strong>Please review your details.</strong>
+            <ul>{% for message in errors.values() %}<li>{{ message }}</li>{% endfor %}</ul>
+          </div>
+          {% endif %}
+
+          <form class="registration-form" action="{{ url_for('profile') }}" method="post" novalidate>
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+            <div class="registration-field">
+              <label for="profile-name">Your name</label>
+              <input id="profile-name" name="name" maxlength="100" value="{{ form.get('name', '') }}" placeholder="e.g. Priya Sharma" autocomplete="name" />
+              {% if errors.get('name') %}<small class="field-error">{{ errors.name }}</small>{% endif %}
+            </div>
+            <div class="registration-field">
+              <label for="profile-email">Email address</label>
+              <input id="profile-email" name="email" type="email" value="{{ form.get('email', '') }}" placeholder="you@example.com" autocomplete="email" />
+              {% if errors.get('email') %}<small class="field-error">{{ errors.email }}</small>{% endif %}
+            </div>
+            <div class="registration-field">
+              <label for="profile-phone">Phone number</label>
+              <input id="profile-phone" name="phone" type="tel" value="{{ form.get('phone', '') }}" placeholder="+91 98765 43210" autocomplete="tel" />
+              {% if errors.get('phone') %}<small class="field-error">{{ errors.phone }}</small>{% endif %}
+              {% if errors.get('contact') %}<small class="field-error">{{ errors.contact }}</small>{% endif %}
+            </div>
+            <div class="registration-field">
+              <label for="profile-address">Address (optional)</label>
+              <input id="profile-address" name="address" maxlength="200" value="{{ form.get('address', '') }}" placeholder="House / street / area" autocomplete="street-address" />
+              {% if errors.get('address') %}<small class="field-error">{{ errors.address }}</small>{% endif %}
+            </div>
+            <div class="registration-field">
+              <label for="profile-city">City (optional)</label>
+              <input id="profile-city" name="city" maxlength="80" value="{{ form.get('city', '') }}" placeholder="e.g. Bettiah" autocomplete="address-level2" />
+              {% if errors.get('city') %}<small class="field-error">{{ errors.city }}</small>{% endif %}
+            </div>
+            <div class="registration-field">
+              <label for="profile-state">State (optional)</label>
+              <input id="profile-state" name="state" maxlength="80" value="{{ form.get('state', '') }}" placeholder="e.g. Bihar" autocomplete="address-level1" />
+              {% if errors.get('state') %}<small class="field-error">{{ errors.state }}</small>{% endif %}
+            </div>
+            <div class="registration-field">
+              <label for="profile-postal">PIN / ZIP code (optional)</label>
+              <input id="profile-postal" name="postal_code" maxlength="6" value="{{ form.get('postal_code', '') }}" placeholder="e.g. 845438" autocomplete="postal-code" inputmode="numeric" />
+              {% if errors.get('postal_code') %}<small class="field-error">{{ errors.postal_code }}</small>{% endif %}
+            </div>
+            <button class="button button-dark" type="submit">Save profile</button>
+          </form>
+
+          <p class="profile-password-note">Want to change your password? <a href="{{ url_for('reset_password') }}">Change password</a> — you will need your current password.</p>
+          {% if current_user and not current_user.providerId %}
+          <p class="profile-password-note">Run a business? <a href="{{ url_for('add_business') }}">Add your business</a> to start your own queue.</p>
+          {% endif %}
+        </section>
+      </main>
+    </div>
+  </body>
+</html>
