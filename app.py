@@ -2159,6 +2159,8 @@ def create_app(test_config=None):
             "Disallow: /login\n"
             "Disallow: /register\n"
             "Disallow: /reset-password\n"
+            "Disallow: /profile\n"
+            "Disallow: /add-business\n"
             "\n"
             f"Sitemap: {SITE_ORIGIN}/sitemap.xml\n"
         )

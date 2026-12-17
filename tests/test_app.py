@@ -461,6 +461,8 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(robots.status_code, 200)
         self.assertIn(b"Sitemap: https://youarenext.in/sitemap.xml", robots.data)
         self.assertIn(b"Disallow: /api/", robots.data)
+        self.assertIn(b"Disallow: /profile", robots.data)
+        self.assertIn(b"Disallow: /add-business", robots.data)
         robots.close()
         sitemap = self.client.get("/sitemap.xml")
         self.assertEqual(sitemap.status_code, 200)
