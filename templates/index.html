@@ -348,6 +348,30 @@
           </ul>
         </section>
         {% endif %}
+        {% if provider_week %}
+        <section class="dashboard-card week-card" data-provider-panel="queue">
+          <div class="dashboard-card-heading"><div><p class="eyebrow">YOUR WEEK</p><h2>Last 7 days at {{ provider.name }}</h2></div>
+          <a class="button button-outline" href="https://wa.me/?text={{ ('This week at ' ~ provider.name ~ ' on YouAreNext: ' ~ provider_week.served ~ ' customers served, ' ~ provider_week.joinsQr ~ ' joined by QR code, ' ~ provider_week.reviewCount ~ ' new reviews. Skip the line: ' ~ url_for('public_walk_in', provider_id=provider.id, _external=True))|urlencode }}" target="_blank" rel="noopener">Share on WhatsApp</a></div>
+          <div class="week-stats">
+            <div><strong>{{ provider_week.served }}</strong><span>customers served</span></div>
+            <div><strong>{{ provider_week.views }}</strong><span>join-page views</span></div>
+            <div><strong>{{ provider_week.joinsQr }}</strong><span>joined by QR</span></div>
+            <div><strong>{{ provider_week.joinsWalkIn }}</strong><span>walk-ins added</span></div>
+            <div><strong>{{ provider_week.reviewCount }}</strong><span>new reviews{% if provider_week.fiveStar %} ({{ provider_week.fiveStar }} five-star){% endif %}</span></div>
+            {% if provider_week.savedMinutes %}<div><strong>~{{ provider_week.savedMinutes }} min</strong><span>of standing in line avoided</span></div>{% endif %}
+            {% if provider_week.streak >= 2 %}<div><strong>{{ provider_week.streak }} days</strong><span>serving streak</span></div>{% endif %}
+          </div>
+          {% if provider_week.latestReview %}
+          <p class="week-review">Latest review: <span aria-label="{{ provider_week.latestReview.rating }} stars">{{ '★' * provider_week.latestReview.rating }}{{ '☆' * (5 - provider_week.latestReview.rating) }}</span>{% if provider_week.latestReview.comment %} “{{ provider_week.latestReview.comment }}”{% endif %} — {{ provider_week.latestReview.customerName }}</p>
+          {% endif %}
+          {% if provider_week.milestones %}
+          <p class="week-milestones">{% for milestone in provider_week.milestones %}<span class="milestone-badge">🏅 {{ milestone }}</span>{% endfor %}</p>
+          {% endif %}
+          {% if provider_week.nextMilestone %}
+          <p class="week-next">Next milestone: {{ provider_week.nextMilestone.label }} — {{ provider_week.nextMilestone.progress }} of {{ provider_week.nextMilestone.target }} done. Keep going!</p>
+          {% endif %}
+        </section>
+        {% endif %}
         <div class="metric-grid">
           {{ metric('People in queue', provider.people, 'Waiting or in service', '♙', 'provider-people-metric') }}
           {{ metric('Estimated wait', provider.wait|string + ' min', 'Based on your service time', '◷', 'provider-wait-metric') }}

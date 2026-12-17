@@ -251,6 +251,108 @@ def create_app(test_config=None):
             ],
         }
 
+    def provider_local_date(provider, stamp):
+        try:
+            moment = datetime.fromisoformat(stamp)
+        except (TypeError, ValueError):
+            return None
+        if moment.tzinfo is None:
+            moment = moment.replace(tzinfo=timezone.utc)
+        return provider_local_now(provider, moment).date()
+
+    def provider_week_summary(provider):
+        """Last-7-days encouragement card for the dashboard: served,
+        joins by source, join-page views, reviews, milestones."""
+        today = provider_local_now(provider).date()
+        window_start = today - timedelta(days=6)
+        queues = [
+            entry for entry in store.list("queues")
+            if str(entry.get("providerId")) == str(provider["id"])
+        ]
+        served_week = 0
+        saved_minutes = 0
+        joins = {"qr": 0, "walk-in": 0, "app": 0}
+        served_days = set()
+        total_served = 0
+        for entry in queues:
+            created = provider_local_date(provider, entry.get("createdAt"))
+            if created and window_start <= created <= today:
+                source = entry.get("source")
+                joins[source if source in joins else "app"] += 1
+            if entry.get("status") == "completed":
+                total_served += 1
+                completed = provider_local_date(
+                    provider, entry.get("completedAt") or entry.get("createdAt")
+                )
+                if completed:
+                    served_days.add(completed)
+                    if window_start <= completed <= today:
+                        served_week += 1
+                        saved_minutes += int(entry.get("predictedWaitMinutes") or 0)
+        views = 0
+        for day, count in (provider.get("joinPageViews") or {}).items():
+            try:
+                viewed = datetime.fromisoformat(day).date()
+            except (TypeError, ValueError):
+                continue
+            if window_start <= viewed <= today:
+                views += int(count or 0)
+        reviews = customer_reviews_for(provider["id"])
+        week_reviews = [
+            review for review in reviews
+            if (provider_local_date(provider, review.get("createdAt")) or today - timedelta(days=99))
+            >= window_start
+        ]
+        latest_review = None
+        if reviews:
+            latest = max(reviews, key=lambda review: review.get("createdAt") or "")
+            latest_review = public_customer_review(latest)
+        streak = 0
+        cursor = today if today in served_days else today - timedelta(days=1)
+        while cursor in served_days:
+            streak += 1
+            cursor -= timedelta(days=1)
+        milestones = []
+        for target, label in (
+            (1, "First customer served"),
+            (10, "10 customers served"),
+            (50, "50 customers served"),
+            (100, "100 customers served"),
+            (500, "500 customers served"),
+        ):
+            if total_served >= target:
+                milestones.append(label)
+        if any(int(review.get("rating") or 0) >= 5 for review in reviews):
+            milestones.append("First 5-star review")
+        if streak >= 7:
+            milestones.append("7-day serving streak")
+        next_milestone = None
+        for target in (1, 10, 50, 100, 500, 1000):
+            if total_served < target:
+                next_milestone = {
+                    "label": f"{target} customers served",
+                    "progress": total_served,
+                    "target": target,
+                }
+                break
+        return {
+            "served": served_week,
+            "savedMinutes": saved_minutes,
+            "joinsQr": joins["qr"],
+            "joinsWalkIn": joins["walk-in"],
+            "joinsApp": joins["app"],
+            "views": views,
+            "reviewCount": len(week_reviews),
+            "fiveStar": sum(
+                1 for review in week_reviews if int(review.get("rating") or 0) >= 5
+            ),
+            "latestReview": latest_review,
+            "streak": streak,
+            "milestones": milestones,
+            "nextMilestone": next_milestone,
+            "totalServed": total_served,
+        }
+
     def provider_is_private(provider):
         # A private listing stays out of public discovery, but the provider
         # keeps a working dashboard, QR code, and walk-in queue.
@@ -1790,6 +1892,7 @@ def create_app(test_config=None):
             view=view,
             provider=provider,
             provider_readiness=provider_readiness(provider) if view == "provider" and provider else None,
+            provider_week=provider_week_summary(provider) if view == "provider" and provider else None,
             provider_queue=provider_queue,
             serving_slots_full=serving_slots_full if view == "provider" else False,
             admin_providers=all_providers if view == "admin" else [],
@@ -2371,6 +2474,20 @@ def create_app(test_config=None):
         ensure_provider_can_operate(provider)
         device_id = device_cookie_id()
         if request.method == "GET":
+            # Count join-page views per day (QR scans and shared-link
+            # opens) so providers can see their QR code working.
+            with store.transaction():
+                store.lock_providers([provider_id])
+                fresh = require_provider(provider_id)
+                views = dict(fresh.get("joinPageViews") or {})
+                today = provider_local_now(fresh).date()
+                views[today.isoformat()] = int(views.get(today.isoformat()) or 0) + 1
+                cutoff = (today - timedelta(days=13)).isoformat()
+                fresh["joinPageViews"] = {
+                    day: count for day, count in views.items() if day >= cutoff
+                }
+                store.put("providers", str(fresh["id"]), fresh, fresh)
+                provider = fresh
             return render_template(
                 "walk_in.html",
                 provider=provider,

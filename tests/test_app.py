@@ -676,6 +676,40 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(provider["address"], "")
         self.assertEqual(provider["approvalStatus"], "pending")
 
+    def test_your_week_card_counts_views_joins_served_and_milestones(self):
+        provider_user = self.create_account("provider", "week-owner@example.com")
+        provider_id = str(provider_user["providerId"])
+
+        # Two join-page views (QR scans) from a fresh visitor.
+        visitor = self.app.test_client()
+        self.assertEqual(visitor.get(f"/providers/{provider_id}/walk-in").status_code, 200)
+        self.assertEqual(visitor.get(f"/providers/{provider_id}/walk-in").status_code, 200)
+        provider = self.store.get("providers", provider_id)
+        self.assertEqual(sum(provider["joinPageViews"].values()), 2)
+
+        # One QR join, served and completed by the provider.
+        joined = self.public_join(visitor, provider_id, {"name": "Week Guest"})
+        self.assertEqual(joined.status_code, 303)
+        self.login_account("week-owner@example.com")
+        self.assertEqual(
+            self.client.post(f"/api/providers/{provider_id}/call-next").status_code, 200
+        )
+        queue_id = self.store.list("queues")[0]["id"]
+        completed = self.client.patch(
+            f"/api/providers/{provider_id}/queues/{queue_id}",
+            json={"action": "complete"},
+        )
+        self.assertEqual(completed.status_code, 200)
+
+        dashboard = self.client.get("/?view=provider")
+        self.assertIn(b"YOUR WEEK", dashboard.data)
+        self.assertIn(b"customers served", dashboard.data)
+        self.assertIn(b"join-page views", dashboard.data)
+        self.assertIn(b"joined by QR", dashboard.data)
+        self.assertIn(b"First customer served", dashboard.data)
+        self.assertIn(b"Next milestone: 10 customers served", dashboard.data)
+        self.assertIn(b"Share on WhatsApp", dashboard.data)
+
     def test_admin_can_approve_reject_and_provider_can_request_rereview(self):
         provider_owner = self.create_account(
             "provider",
@@ -3626,9 +3660,9 @@ class ApiTests(unittest.TestCase):
             self.assertIn(b'data-provider-tab="' + tab + b'"', dashboard.data)
             self.assertIn(b'data-provider-panel="' + tab + b'"', dashboard.data)
         self.assertNotIn(b'data-provider-tab="walk-ins"', dashboard.data)
-        # Readiness checklist, queue, QR code, and the walk-in form share
-        # the Queue tab page.
-        self.assertEqual(dashboard.data.count(b'data-provider-panel="queue"'), 4)
+        # Readiness checklist, your-week card, queue, QR code, and the
+        # walk-in form share the Queue tab page.
+        self.assertEqual(dashboard.data.count(b'data-provider-panel="queue"'), 5)
         self.assertIn(b'id="report-chart"', dashboard.data)
 
         listed = self.client.get("/api/providers")
