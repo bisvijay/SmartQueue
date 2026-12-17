@@ -945,6 +945,37 @@ class ApiTests(unittest.TestCase):
         ):
             self.assertIn(expected, change_types)
 
+    def test_seo_landing_pages_sitemap_and_home_content(self):
+        for path, needle in [
+            ("/queue-for-salons", b"Salon Queue Management"),
+            ("/queue-for-clinics", b"Clinic Queue Management"),
+            ("/queue-for-shops", b"Business Queue Management"),
+        ]:
+            response = self.client.get(path)
+            self.assertEqual(response.status_code, 200, path)
+            self.assertIn(needle, response.data)
+            self.assertIn(b"FAQPage", response.data)
+            self.assertIn(b"SoftwareApplication", response.data)
+            response.close()
+        hindi = self.client.get("/hi/queue-management")
+        self.assertEqual(hindi.status_code, 200)
+        self.assertIn('lang="hi"'.encode(), hindi.data)
+        self.assertIn("कतार".encode(), hindi.data)
+        hindi.close()
+        sitemap = self.client.get("/sitemap.xml")
+        for path in [b"/queue-for-salons", b"/queue-for-clinics",
+                     b"/queue-for-shops", b"/hi/queue-management"]:
+            self.assertIn(path, sitemap.data)
+        sitemap.close()
+        robots = self.client.get("/robots.txt")
+        self.assertNotIn(b"Disallow: /queue-for", robots.data)
+        robots.close()
+        home = self.client.get("/")
+        self.assertIn(b"Smart Queue Management for Salons", home.data)
+        self.assertIn(b"What is a smart queue?", home.data)
+        self.assertIn(b"/queue-for-salons", home.data)
+        home.close()
+
     def test_profile_page_updates_name_contact_and_address(self):
         # Signed out: profile sends you to login.
         visitor = self.app.test_client()
@@ -1241,7 +1272,7 @@ class ApiTests(unittest.TestCase):
 
     def test_tagline_hero_card_and_info_pages(self):
         home = self.client.get("/")
-        self.assertIn(b"Queue Smarter.", home.data)
+        self.assertIn(b"Smart Queue Management for Salons", home.data)
         self.assertIn(b"<em>Without the wait.</em>", home.data)
         self.assertNotIn(b"Your time, better spent.", home.data)
         self.assertNotIn(b"YOUR SPOT IS SAVED", home.data)

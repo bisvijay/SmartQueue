@@ -943,3 +943,29 @@ html[data-theme="peacock"] {
 button.table-status { border: 0; cursor: pointer; font: inherit; font-size: 8px; font-weight: 700; }
 a.signed-in-chip { text-decoration: none; color: inherit; }
 .profile-password-note { margin: 16px 0 0; color: #6d776d; font-size: 12px; }
+
+/* SEO landing pages + home content section */
+.landing-page { padding: 54px max(calc((100vw - 860px) / 2), 24px) 70px; }
+.landing-hero h1 { font-family: var(--display); font-size: clamp(28px, 5vw, 44px); line-height: 1.12; margin: 10px 0 16px; }
+.landing-intro { font-size: 16px; line-height: 1.7; color: #4c554b; max-width: 68ch; }
+.landing-cta-row { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 24px; }
+.landing-section { margin-top: 44px; }
+.landing-section h2 { font-family: var(--display); font-size: 22px; margin: 0 0 12px; }
+.landing-section p { font-size: 15px; line-height: 1.75; color: #4c554b; max-width: 72ch; }
+.landing-bullets { padding-left: 20px; display: grid; gap: 10px; max-width: 72ch; }
+.landing-bullets li { font-size: 15px; line-height: 1.65; color: #4c554b; }
+.faq-item { border-top: 1px solid #e3e7de; padding: 14px 2px; max-width: 72ch; }
+.faq-item summary { cursor: pointer; font-weight: 700; font-size: 15px; }
+.faq-item p { margin: 10px 0 2px; }
+.landing-related-links { padding-left: 20px; display: grid; gap: 8px; font-size: 15px; }
+.seo-section { padding: 62px max(calc((100vw - 1120px) / 2), 32px) 67px; background: #fff; }
+.seo-intro h2, .seo-faq h2 { font-family: var(--display); font-size: 26px; margin: 8px 0 14px; }
+.seo-intro p { font-size: 15px; line-height: 1.75; color: #4c554b; max-width: 76ch; }
+.seo-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; margin: 30px 0 40px; }
+.seo-cards article { border: 1px solid #e3e7de; border-radius: 16px; padding: 18px; background: #f8faf5; }
+.seo-cards h3 { margin: 0 0 8px; font-family: var(--display); font-size: 16px; }
+.seo-cards p { margin: 0; font-size: 13px; line-height: 1.65; color: #5c665a; }
+@media (max-width: 640px) {
+  .landing-page { padding: 36px 20px 54px; }
+  .seo-section { padding: 44px 20px 50px; }
+}

@@ -2046,6 +2046,254 @@ def create_app(test_config=None):
             favorite_ids={str(item) for item in user.get("favoriteProviderIds", [])} if user else set(),
         )
 
+    # Public landing pages written for real searches (salon/clinic/shop
+    # owners looking for a queue system). These are crawlable and listed
+    # in the sitemap — the opposite of the robots.txt block list.
+    def seo_page_schema(page):
+        return {
+            "@context": "https://schema.org",
+            "@graph": [
+                {
+                    "@type": "SoftwareApplication",
+                    "name": "YouAreNext",
+                    "applicationCategory": "BusinessApplication",
+                    "operatingSystem": "Web",
+                    "url": f"{SITE_ORIGIN}/{page['slug']}",
+                    "description": page["description"],
+                    "offers": {"@type": "Offer", "price": "0", "priceCurrency": "INR"},
+                },
+                {
+                    "@type": "FAQPage",
+                    "mainEntity": [
+                        {
+                            "@type": "Question",
+                            "name": item["question"],
+                            "acceptedAnswer": {"@type": "Answer", "text": item["answer"]},
+                        }
+                        for item in page["faqs"]
+                    ],
+                },
+            ],
+        }
+
+    SEO_PAGES = {
+        "queue-for-salons": {
+            "slug": "queue-for-salons",
+            "lang": "en",
+            "title": "Salon Queue Management App — QR Token System for Salons | YouAreNext",
+            "description": "YouAreNext is a free smart queue for salons in India. Customers scan a QR code, get a token number and live wait time — no sign-up, no standing in line. Start your salon queue in minutes.",
+            "eyebrow": "SMART QUEUE FOR SALONS",
+            "heading": "Your salon queue, without the waiting crowd.",
+            "intro": "You are next — that is what every customer wants to hear. YouAreNext gives your salon a smart queue: customers scan the QR code at your counter, join in seconds with no sign-up, and watch their token number and wait time on their phone. They arrive when their turn is near, and your chairs stay full without a crowd at the door.",
+            "cta_primary": "Start your salon queue — free",
+            "cta_secondary": "See how it works",
+            "sections": [
+                {
+                    "heading": "How the salon queue works",
+                    "paragraphs": [
+                        "Print your QR poster and put it at the counter. A customer scans it, picks a service — haircut, beard, facial — and joins the queue. No app download, no account, no form. They get a daily token number and a private link showing their place, people ahead, and estimated wait.",
+                        "From your dashboard you see the whole line: who is waiting, who has arrived, and who is being served. Tap Start next when a chair frees up. Walk-in customers without a phone are added by you in one tap and get a token number too.",
+                    ],
+                    "bullets": [
+                        {"title": "Service-wise wait times", "text": "a 10-minute beard trim and a 45-minute facial are estimated separately, using your real service times."},
+                        {"title": "Multiple chairs", "text": "set your staff count and the queue serves customers in parallel, one per chair."},
+                        {"title": "Mark arrived check-in", "text": "when a customer reaches the salon, mark them arrived so they are never moved back for being late."},
+                    ],
+                },
+                {
+                    "heading": "Fair for customers who arrive late",
+                    "paragraphs": [
+                        "Every salon knows the problem: a customer books their place, disappears, and returns after their turn expecting to jump ahead. With YouAreNext, if a customer's turn passes by more than twice their service time and they have not checked in, they move to the end of the queue automatically. When they do show up, you can move them up again — but only with a reason you select, and every such move is logged in your reports. No arguments, no favouritism accusations: the rule is the same for everyone.",
+                    ],
+                    "bullets": [],
+                },
+                {
+                    "heading": "Know how your salon is doing",
+                    "paragraphs": [
+                        "Your dashboard shows a simple weekly summary: customers served, QR scans, joins, reviews, and the standing-in-line time your customers avoided. Share it on WhatsApp in one tap — happy customers and a visible, organised salon bring the next customers.",
+                    ],
+                    "bullets": [],
+                },
+            ],
+            "faq_heading": "Salon queue questions",
+            "faqs": [
+                {"question": "Is YouAreNext free for salons?", "answer": "Yes. YouAreNext is free for businesses to use today — create your salon listing, print the QR poster, and start taking queue joins without any payment or hardware."},
+                {"question": "Do my customers need to download an app or sign up?", "answer": "No. Customers scan the QR code at your counter and join in seconds with zero required fields. They get a token number and a private link to watch their turn."},
+                {"question": "What if a customer does not have a smartphone?", "answer": "Add them from your dashboard as a walk-in in one tap. They get a token number like everyone else and wait their turn in the same fair queue."},
+                {"question": "We have three chairs. Can the queue handle that?", "answer": "Yes. Set your staff count to three and the smart queue serves three customers in parallel, with wait estimates divided across your chairs."},
+                {"question": "What happens when a customer is late?", "answer": "If their turn passes by more than twice their service time and they have not been marked arrived, they move to the end of the queue automatically. You can move them up when they arrive, with a logged reason."},
+            ],
+            "related_heading": "Also on YouAreNext",
+            "related": [
+                {"slug": "queue-for-clinics", "label": "Queue management for clinics"},
+                {"slug": "queue-for-shops", "label": "Business queue for shops and counters"},
+                {"slug": "hi/queue-management", "label": "हिंदी में जानकारी — दुकान के लिए कतार ऐप"},
+            ],
+            "how_to_use_label": "How to use YouAreNext",
+            "contact_label": "Contact us",
+        },
+        "queue-for-clinics": {
+            "slug": "queue-for-clinics",
+            "lang": "en",
+            "title": "Clinic Queue Management — Patient Token System | YouAreNext",
+            "description": "YouAreNext gives clinics in India a free patient queue and token system. Patients join by QR code with no sign-up, see their token and wait time, and check in at reception. Less crowding, calmer waiting rooms.",
+            "eyebrow": "PATIENT QUEUE FOR CLINICS",
+            "heading": "A calmer waiting room, one token at a time.",
+            "intro": "Crowded waiting rooms help nobody — not patients, not your staff. YouAreNext is a smart queue for clinics: patients scan the QR code at reception, take a token number, and follow their turn on their phone. They can wait outside, in their car, or at the tea stall nearby, and come in when they are next.",
+            "cta_primary": "Start your clinic queue — free",
+            "cta_secondary": "See how it works",
+            "sections": [
+                {
+                    "heading": "How the patient queue works",
+                    "paragraphs": [
+                        "Put the QR poster at reception. A patient scans it, chooses the service, and joins the queue in seconds — no app, no account, no paperwork. They receive a daily token number and a private link with their position and estimated wait.",
+                        "Reception sees the full line on one dashboard: waiting, arrived, and in-consultation patients. Mark patients arrived when they reach the clinic, start the next consultation with one tap, and add walk-in patients who have no phone just as easily.",
+                    ],
+                    "bullets": [
+                        {"title": "Check-in at reception", "text": "only staff can mark a patient arrived, so nobody can claim to be present from home."},
+                        {"title": "Multiple doctors or rooms", "text": "set your staff count and patients are called in parallel across rooms."},
+                        {"title": "Buffer waitlist", "text": "when the day is full, extra patients join a buffer list and are fitted in only if time opens up."},
+                    ],
+                },
+                {
+                    "heading": "Late patients, handled fairly",
+                    "paragraphs": [
+                        "If a patient's turn passes by more than twice their consultation time and they have not checked in, they move to the end of the queue automatically — patients who arrived on time are not kept waiting. When the late patient arrives, reception can move them up with a selected reason, such as a medical priority or a genuine delay, and the decision is recorded in the reports. That audit trail protects your staff when anyone questions the order.",
+                    ],
+                    "bullets": [],
+                },
+                {
+                    "heading": "Reports your clinic can use",
+                    "paragraphs": [
+                        "See patients served, joins by QR, walk-ins, reviews, and every queue change with its justification. The weekly summary shows whether waiting is actually going down — and can be shared with your team on WhatsApp.",
+                    ],
+                    "bullets": [],
+                },
+            ],
+            "faq_heading": "Clinic queue questions",
+            "faqs": [
+                {"question": "Is YouAreNext free for clinics?", "answer": "Yes. Clinics can create a listing, print the QR poster, and run their patient queue for free today — no hardware and no payment needed to start."},
+                {"question": "Do patients need an app or an account?", "answer": "No. Patients scan the QR code at reception and join with zero required fields. They get a token number and a private status link; name and phone are optional."},
+                {"question": "Can senior citizens or urgent patients be prioritised?", "answer": "Yes. Staff can move any patient up the queue, but a reason is mandatory — for example senior citizen / medical — and the move is logged in Reports for full transparency."},
+                {"question": "What if a patient arrives after their turn?", "answer": "If they are late by more than twice their consultation time and have not checked in, they move to the end automatically. Reception can move them up on arrival with a logged reason."},
+                {"question": "Does it work for a single-doctor clinic?", "answer": "Yes. The queue works for one doctor or many rooms — set your staff count and wait estimates adjust automatically."},
+            ],
+            "related_heading": "Also on YouAreNext",
+            "related": [
+                {"slug": "queue-for-salons", "label": "Queue management for salons"},
+                {"slug": "queue-for-shops", "label": "Business queue for shops and counters"},
+                {"slug": "hi/queue-management", "label": "हिंदी में जानकारी — दुकान के लिए कतार ऐप"},
+            ],
+            "how_to_use_label": "How to use YouAreNext",
+            "contact_label": "Contact us",
+        },
+        "queue-for-shops": {
+            "slug": "queue-for-shops",
+            "lang": "en",
+            "title": "Business Queue Management for Shops & Counters | YouAreNext",
+            "description": "YouAreNext is a free business queue and provider queue system for shops, service counters and small businesses in India. Customers join by QR code, get a token and live wait time — no sign-up needed.",
+            "eyebrow": "BUSINESS QUEUE FOR SHOPS",
+            "heading": "A provider queue your customers will thank you for.",
+            "intro": "Whether you run a repair counter, a service center, a bakery, or a banquet office, standing in line is the part customers remember. YouAreNext turns your business queue into a smart queue: customers scan your QR code, join in seconds with no sign-up, and watch their token move from anywhere. You serve them in fair order, and nobody has to crowd your counter.",
+            "cta_primary": "Start your business queue — free",
+            "cta_secondary": "See how it works",
+            "sections": [
+                {
+                    "heading": "How the business queue works",
+                    "paragraphs": [
+                        "Create your business listing in minutes — your QR code and walk-in queue work immediately, even before your listing is approved for public discovery. Print the poster for your counter, or share your join link on WhatsApp.",
+                        "Customers join with zero required fields and get a daily token number plus a private status link. Your dashboard shows the live line: waiting, arrived, and being served. Add walk-ins in one tap, pause or freeze the queue when you need to, and close for the day cleanly at night.",
+                    ],
+                    "bullets": [
+                        {"title": "No hardware, no app for customers", "text": "a printed QR poster and any phone browser are enough."},
+                        {"title": "Fair order, always", "text": "late customers move to the end automatically; staff upgrades need a logged reason."},
+                        {"title": "Reviews built in", "text": "customers rate completed visits, and your best reviews show on your dashboard."},
+                    ],
+                },
+                {
+                    "heading": "Built for small businesses in India",
+                    "paragraphs": [
+                        "YouAreNext is made for local businesses getting ready for the future: Hindi and English interface, WhatsApp sharing, printable QR posters, and wait estimates that learn your real service times. The weekly summary shows customers served, QR joins, and minutes of standing in line your customers avoided — proof your queue is working, ready to share.",
+                    ],
+                    "bullets": [],
+                },
+            ],
+            "faq_heading": "Business queue questions",
+            "faqs": [
+                {"question": "What is a smart queue?", "answer": "A smart queue replaces standing in line with a digital token. Customers join from their phone, see their position and estimated wait live, and arrive when their turn is near — while the business serves everyone in fair order from one dashboard."},
+                {"question": "Is YouAreNext free for businesses?", "answer": "Yes. Businesses can create a listing and run their queue for free today. Your QR code and walk-ins work immediately after sign-up."},
+                {"question": "Do customers need to create an account to join?", "answer": "No. Joining takes seconds with zero required fields — customers scan the QR code, pick a service, and get a token number with a private status link."},
+                {"question": "Can I share my queue link on WhatsApp?", "answer": "Yes. Your dashboard has a ready-made WhatsApp invite in English and Hindi, plus copy-link, share, and print-poster options."},
+                {"question": "What if someone tries to jump the queue?", "answer": "The order is controlled by the system. Late customers move to the end automatically, and any staff move up or down requires a reason that is saved in Reports."},
+            ],
+            "related_heading": "Also on YouAreNext",
+            "related": [
+                {"slug": "queue-for-salons", "label": "Queue management for salons"},
+                {"slug": "queue-for-clinics", "label": "Queue management for clinics"},
+                {"slug": "hi/queue-management", "label": "हिंदी में जानकारी — दुकान के लिए कतार ऐप"},
+            ],
+            "how_to_use_label": "How to use YouAreNext",
+            "contact_label": "Contact us",
+        },
+        "hi/queue-management": {
+            "slug": "hi/queue-management",
+            "lang": "hi",
+            "title": "दुकान के लिए कतार ऐप — स्मार्ट क्यू मैनेजमेंट | YouAreNext",
+            "description": "YouAreNext भारत के सैलून, क्लीनिक और दुकानों के लिए मुफ़्त स्मार्ट कतार ऐप है। ग्राहक QR कोड स्कैन करके बिना साइन-अप टोकन नंबर लेते हैं और अपनी बारी फोन पर देखते हैं। लाइन में खड़े होने की झंझट खत्म।",
+            "eyebrow": "स्मार्ट कतार — YouAreNext",
+            "heading": "लाइन में खड़े हुए बिना, आपकी बारी पक्की।",
+            "intro": "\"आपकी बारी है\" — यही सुनना हर ग्राहक चाहता है। YouAreNext आपकी दुकान, सैलून या क्लीनिक के लिए स्मार्ट कतार बनाता है: ग्राहक काउंटर पर लगा QR कोड स्कैन करता है, बिना साइन-अप कुछ सेकंड में कतार में शामिल होता है, और टोकन नंबर व प्रतीक्षा समय अपने फोन पर देखता है। बारी आने पर वह दुकान पहुँचता है — भीड़ भी नहीं, इंतज़ार भी नहीं।",
+            "cta_primary": "अपनी दुकान की कतार शुरू करें — मुफ़्त",
+            "cta_secondary": "यह कैसे काम करता है",
+            "sections": [
+                {
+                    "heading": "कतार कैसे काम करती है",
+                    "paragraphs": [
+                        "अपना QR पोस्टर छापकर काउंटर पर लगाएँ। ग्राहक उसे स्कैन करके सेवा चुनता है और कतार में शामिल हो जाता है — कोई ऐप डाउनलोड नहीं, कोई अकाउंट नहीं, कोई लंबा फ़ॉर्म नहीं। उसे दिन का टोकन नंबर और एक निजी लिंक मिलता है, जिस पर उसकी जगह, आगे कितने लोग हैं और कितना समय लगेगा, सब दिखता है।",
+                        "आपके डैशबोर्ड पर पूरी कतार दिखती है: कौन प्रतीक्षा कर रहा है, कौन आ गया है, किसकी सेवा चल रही है। कुर्सी खाली होते ही \"अगला शुरू करें\" दबाएँ। बिना फोन वाले ग्राहक को आप एक टैप में वॉक-इन के रूप में जोड़ सकते हैं, उन्हें भी टोकन नंबर मिलेगा।",
+                    ],
+                    "bullets": [
+                        {"title": "आगमन चेक-इन", "text": "ग्राहक दुकान पहुँचे तो आप \"आया हुआ चिह्नित करें\" दबाते हैं — चेक-इन सिर्फ़ दुकान की तरफ से होता है, इसलिए घर बैठे कोई झूठा दावा नहीं कर सकता।"},
+                        {"title": "देर से आने वालों के लिए न्याय", "text": "जिसकी बारी सेवा-समय के दोगुने से ज़्यादा निकल जाए और चेक-इन न हुआ हो, वह अपने-आप कतार के अंत में चला जाता है। आने पर आप कारण दर्ज करके उसे आगे बढ़ा सकते हैं।"},
+                        {"title": "WhatsApp पर साझा करें", "text": "आपकी कतार का लिंक हिंदी-अंग्रेज़ी संदेश के साथ WhatsApp पर भेजने के लिए तैयार मिलता है।"},
+                    ],
+                },
+                {
+                    "heading": "छोटे व्यवसायों के लिए बनाया गया",
+                    "paragraphs": [
+                        "YouAreNext भारत के स्थानीय व्यवसायों को भविष्य के लिए तैयार करने और लोगों का समय बचाने के लिए बनाया गया है। हिंदी-अंग्रेज़ी इंटरफ़ेस, छपने योग्य QR पोस्टर, और आपकी असली सेवा-समय से सीखने वाले प्रतीक्षा अनुमान — बिना किसी हार्डवेयर के। साप्ताहिक सारांश में दिखता है कि कितने ग्राहकों को सेवा दी, कितने QR से शामिल हुए, और ग्राहकों के कितने मिनट लाइन में खड़े होने से बचे।",
+                    ],
+                    "bullets": [],
+                },
+            ],
+            "faq_heading": "अक्सर पूछे जाने वाले प्रश्न",
+            "faqs": [
+                {"question": "क्या YouAreNext दुकानों के लिए मुफ़्त है?", "answer": "हाँ। आज व्यवसाय मुफ़्त में अपनी लिस्टिंग बनाकर कतार चला सकते हैं। साइन-अप के तुरंत बाद आपका QR कोड और वॉक-इन काम करने लगते हैं।"},
+                {"question": "क्या ग्राहकों को ऐप डाउनलोड या साइन-अप करना होगा?", "answer": "नहीं। ग्राहक QR कोड स्कैन करके बिना किसी ज़रूरी जानकारी के कुछ सेकंड में कतार में शामिल होता है और टोकन नंबर व निजी लिंक पाता है।"},
+                {"question": "ग्राहक देर से आए तो क्या होगा?", "answer": "यदि उसकी बारी सेवा-समय के दोगुने से ज़्यादा निकल गई हो और चेक-इन न हुआ हो, तो वह अपने-आप कतार के अंत में चला जाता है। दुकान आने पर आप कारण दर्ज करके उसे आगे बढ़ा सकते हैं।"},
+                {"question": "क्या यह सैलून और क्लीनिक दोनों के लिए है?", "answer": "हाँ। सैलून, क्लीनिक, दुकानें और सर्विस काउंटर — जहाँ भी ग्राहक बारी का इंतज़ार करते हैं, वहाँ स्मार्ट कतार काम करती है।"},
+            ],
+            "related_heading": "YouAreNext पर और देखें",
+            "related": [
+                {"slug": "queue-for-salons", "label": "Queue management for salons"},
+                {"slug": "queue-for-clinics", "label": "Queue management for clinics"},
+                {"slug": "queue-for-shops", "label": "Business queue for shops"},
+            ],
+            "how_to_use_label": "YouAreNext कैसे इस्तेमाल करें",
+            "contact_label": "संपर्क करें",
+        },
+    }
+
+    @app.get("/queue-for-salons")
+    @app.get("/queue-for-clinics")
+    @app.get("/queue-for-shops")
+    @app.get("/hi/queue-management")
+    def seo_landing_page():
+        slug = request.path.strip("/")
+        page = dict(SEO_PAGES[slug])
+        page["schema"] = seo_page_schema(page)
+        return render_template("landing.html", page=page)
+
     @app.get("/how-to-use")
     def how_to_use():
         return render_template("how_to_use.html")
@@ -2173,7 +2421,7 @@ def create_app(test_config=None):
         # Platform pages only for now: every current provider is sample
         # data, so provider walk-in pages stay out of the sitemap until
         # real providers launch.
-        pages = ["/", "/how-to-use", "/contact", "/privacy-terms"]
+        pages = ["/", "/how-to-use", "/queue-for-salons", "/queue-for-clinics", "/queue-for-shops", "/hi/queue-management", "/contact", "/privacy-terms"]
         urls = "".join(
             f"<url><loc>{SITE_ORIGIN}{path}</loc></url>" for path in pages
         )

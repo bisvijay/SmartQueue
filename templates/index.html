@@ -4,22 +4,24 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#f6f7f4" />
-    <meta name="description" content="Find nearby services and spend less time waiting with YouAreNext." />
+    <meta name="description" content="YouAreNext is a free smart queue for salons, clinics and shops in India. Join a queue by QR code with no sign-up, get a token number and live wait time — you are next, without standing in line." />
     <link rel="canonical" href="{{ site_origin }}/" />
+    <link rel="alternate" hreflang="en" href="{{ site_origin }}/" />
+    <link rel="alternate" hreflang="hi" href="{{ site_origin }}/hi/queue-management" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="YouAreNext" />
-    <meta property="og:title" content="YouAreNext — Queue Smarter." />
-    <meta property="og:description" content="Find nearby services and spend less time waiting with YouAreNext." />
+    <meta property="og:title" content="YouAreNext — Smart Queue Management for Salons, Clinics &amp; Shops" />
+    <meta property="og:description" content="Join a queue by QR code with no sign-up. Token number, live wait time, and your turn — without standing in line." />
     <meta property="og:url" content="{{ site_origin }}/" />
     <meta property="og:image" content="{{ site_origin }}{{ url_for('branding_asset', asset_name='logo.png', v='3') }}" />
     <meta name="twitter:card" content="summary" />
     {% if view == 'customer' %}
     <script type="application/ld+json">
-    {"@context": "https://schema.org", "@graph": [{"@type": "Organization", "name": "YouAreNext", "url": "{{ site_origin }}/", "logo": "{{ site_origin }}{{ url_for('branding_asset', asset_name='logo.png', v='3') }}", "email": "info@youarenext.in", "telephone": "+91-99711-12174", "slogan": "Queue Smarter"}, {"@type": "WebSite", "name": "YouAreNext", "url": "{{ site_origin }}/"}]}
+    {"@context": "https://schema.org", "@graph": [{"@type": "Organization", "name": "YouAreNext", "url": "{{ site_origin }}/", "logo": "{{ site_origin }}{{ url_for('branding_asset', asset_name='logo.png', v='3') }}", "email": "info@youarenext.in", "telephone": "+91-99711-12174", "slogan": "Queue Smarter"}, {"@type": "WebSite", "name": "YouAreNext", "url": "{{ site_origin }}/"}, {"@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "What is a smart queue?", "acceptedAnswer": {"@type": "Answer", "text": "A smart queue replaces standing in line with a digital token. Customers join from their phone, see their position and estimated wait live, and arrive when their turn is near, while the business serves everyone in fair order from one dashboard."}}, {"@type": "Question", "name": "Do I need to sign up to join a queue?", "acceptedAnswer": {"@type": "Answer", "text": "No. Scan the QR code at the shop and join in seconds with zero required fields. You get a token number and a private link to watch your turn."}}, {"@type": "Question", "name": "Is YouAreNext free for businesses?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. Salons, clinics and shops can create a listing and run their queue for free today, with a printable QR poster and WhatsApp sharing built in."}}, {"@type": "Question", "name": "What happens if I am late for my turn?", "acceptedAnswer": {"@type": "Answer", "text": "If your turn passes by more than twice your service time and you have not checked in at the shop, you move to the end of the queue automatically, so customers who arrived on time are not kept waiting."}}]}]}
     </script>
     {% endif %}
     <meta name="csrf-token" content="{{ csrf_token() }}" />
-    <title>YouAreNext — Queue Smarter.</title>
+    <title>YouAreNext — Smart Queue Management for Salons, Clinics &amp; Shops in India</title>
     <script>try{var t=window.localStorage.getItem("smartqueue.theme");if(t&&t!=="classic")document.documentElement.dataset.theme=t;}catch(e){}</script>
     <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}" />
     <script defer src="{{ url_for('static', filename='i18n.js') }}"></script>
@@ -303,13 +305,34 @@
             <div class="how-node"><span class="how-node-icon" aria-hidden="true">🔔</span><strong>It's your turn</strong><small>Walk in when you're called. No standing in line.</small></div>
           </div>
         </section>
+
+        <section class="seo-section" id="smart-queue">
+          <div class="seo-intro">
+            <p class="eyebrow">SMART QUEUE MANAGEMENT</p>
+            <h2>What is a smart queue?</h2>
+            <p>A smart queue replaces standing in line with a digital token. With YouAreNext, customers scan a QR code at the shop and join the queue in seconds — no sign-up, no app download. They get a token number and a private link showing their place, people ahead, and live wait time, so they can wait wherever they like and arrive when they are next.</p>
+            <p>For the business, the provider queue runs itself fairly: walk-ins are added in one tap, staff check customers in on arrival, late customers move to the end automatically, and any change of order needs a logged reason. It is queue management built for local businesses in India — in English and Hindi, with WhatsApp sharing and a printable QR poster.</p>
+          </div>
+          <div class="seo-cards">
+            <article><h3><a href="/queue-for-salons">Queue for salons</a></h3><p>Chairs stay full without a crowd at the door. Service-wise wait times, multiple chairs, and fair handling of late customers.</p></article>
+            <article><h3><a href="/queue-for-clinics">Queue for clinics</a></h3><p>A calmer waiting room: patient tokens by QR, check-in at reception, and transparent priority for senior citizens and urgent cases.</p></article>
+            <article><h3><a href="/queue-for-shops">Business queue for shops</a></h3><p>Service counters, repair shops and small businesses — a business queue customers join from their phone, free to start.</p></article>
+            <article><h3><a href="/hi/queue-management">हिंदी में जानकारी</a></h3><p>दुकान, सैलून और क्लीनिक के लिए स्मार्ट कतार — QR कोड से टोकन, बिना साइन-अप, लाइन में खड़े हुए बिना।</p></article>
+          </div>
+          <div class="seo-faq">
+            <h2>Queue questions, answered</h2>
+            <details class="faq-item"><summary>Do I need to sign up to join a queue?</summary><p>No. Scan the QR code at the shop and join in seconds with zero required fields. You get a token number and a private link to watch your turn.</p></details>
+            <details class="faq-item"><summary>Is YouAreNext free for businesses?</summary><p>Yes. Salons, clinics and shops can create a listing and run their queue for free today, with a printable QR poster and WhatsApp sharing built in.</p></details>
+            <details class="faq-item"><summary>What happens if I am late for my turn?</summary><p>If your turn passes by more than twice your service time and you have not checked in at the shop, you move to the end of the queue automatically, so customers who arrived on time are not kept waiting.</p></details>
+          </div>
+        </section>
       </main>
       <footer class="site-footer">
         <div class="footer-main">
           <div class="footer-brand">{{ logo() }}<p>Make room for what matters.<br />Less waiting starts here.</p></div>
           <div class="footer-links">
             <div><strong>Explore</strong><a href="#discover">Find a service</a><a href="#how-it-works">How it works</a></div>
-            <div><strong>For business</strong><button data-view="provider">Provider dashboard</button><a href="{{ url_for('admin_login') }}">Admin</a></div>
+            <div><strong>For business</strong><a href="/queue-for-salons">Queue for salons</a><a href="/queue-for-clinics">Queue for clinics</a><a href="/queue-for-shops">Queue for shops</a><a href="/hi/queue-management">हिंदी में जानकारी</a><button data-view="provider">Provider dashboard</button><a href="{{ url_for('admin_login') }}">Admin</a></div>
             <div><strong>Say hello</strong><a href="{{ url_for('contact') }}">Contact us</a><a href="{{ url_for('privacy_terms') }}">Privacy &amp; terms</a></div>
           </div>
         </div>

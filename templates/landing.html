@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="{{ page.lang }}">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#f6f7f4" />
+    <meta name="description" content="{{ page.description }}" />
+    <link rel="canonical" href="{{ site_origin }}/{{ page.slug }}" />
+    {% if page.lang == 'hi' %}
+    <link rel="alternate" hreflang="hi" href="{{ site_origin }}/{{ page.slug }}" />
+    <link rel="alternate" hreflang="en" href="{{ site_origin }}/" />
+    {% else %}
+    <link rel="alternate" hreflang="en" href="{{ site_origin }}/{{ page.slug }}" />
+    <link rel="alternate" hreflang="hi" href="{{ site_origin }}/hi/queue-management" />
+    {% endif %}
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="YouAreNext" />
+    <meta property="og:title" content="{{ page.title }}" />
+    <meta property="og:description" content="{{ page.description }}" />
+    <meta property="og:url" content="{{ site_origin }}/{{ page.slug }}" />
+    <meta property="og:image" content="{{ site_origin }}{{ url_for('branding_asset', asset_name='logo.png', v='3') }}" />
+    <meta name="twitter:card" content="summary" />
+    <script type="application/ld+json">
+    {{ page.schema|tojson }}
+    </script>
+    <meta name="csrf-token" content="{{ csrf_token() }}" />
+    <title>{{ page.title }}</title>
+    <script>try{var t=window.localStorage.getItem("smartqueue.theme");if(t&&t!=="classic")document.documentElement.dataset.theme=t;}catch(e){}</script>
+    <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}" />
+    <script defer src="{{ url_for('static', filename='i18n.js') }}"></script>
+    <script defer src="{{ url_for('static', filename='theme.js') }}"></script>
+    <link rel="icon" type="image/png" href="{{ url_for('branding_asset', asset_name='favicon.png', v='3') }}" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="site-header">
+        <div class="header-inner">
+          <a class="brand" href="{{ url_for('home') }}" aria-label="YouAreNext home">
+            <img class="brand-logo" src="{{ url_for('branding_asset', asset_name='logo.png', v='3') }}" alt="YouAreNext — smart queue management" />
+          </a>
+          <nav class="main-nav" aria-label="Main navigation">
+            <a class="nav-link" href="{{ url_for('home') }}">Discover</a>
+            <a class="nav-link" href="{{ url_for('how_to_use') }}">How to use</a>
+            <a class="nav-link" href="{{ url_for('contact') }}">Contact us</a>
+          </nav>
+          <div class="header-actions">
+            <span class="header-pickers"></span>
+            {% if current_user %}
+            <a class="signed-in-chip" href="{{ url_for('profile') }}" title="Your profile">
+              <span class="signed-in-avatar">{{ (current_user.name or "?")[:1]|upper }}</span>
+              <span class="signed-in-meta"><strong data-i18n-name>{{ current_user.name or "Guest" }}</strong><small>{{ current_user.role|capitalize }} · Profile</small></span>
+            </a>
+            {% else %}
+            <a class="button button-dark signup-link" href="{{ url_for('register') }}?role=provider">Sign up</a>
+            <a class="nav-link login-link" href="{{ url_for('login') }}">Log in</a>
+            {% endif %}
+          </div>
+        </div>
+      </header>
+
+      <main class="landing-page">
+        <section class="landing-hero">
+          <p class="eyebrow">{{ page.eyebrow }}</p>
+          <h1>{{ page.heading }}</h1>
+          <p class="landing-intro">{{ page.intro }}</p>
+          <div class="landing-cta-row">
+            <a class="button button-dark" href="{{ url_for('register') }}?role=provider">{{ page.cta_primary }}</a>
+            <a class="button button-outline" href="{{ url_for('how_to_use') }}">{{ page.cta_secondary }}</a>
+          </div>
+        </section>
+
+        {% for section in page.sections %}
+        <section class="landing-section">
+          <h2>{{ section.heading }}</h2>
+          {% for paragraph in section.paragraphs %}
+          <p>{{ paragraph }}</p>
+          {% endfor %}
+          {% if section.bullets %}
+          <ul class="landing-bullets">
+            {% for bullet in section.bullets %}
+            <li><strong>{{ bullet.title }}</strong> — {{ bullet.text }}</li>
+            {% endfor %}
+          </ul>
+          {% endif %}
+        </section>
+        {% endfor %}
+
+        <section class="landing-section landing-faq">
+          <h2>{{ page.faq_heading }}</h2>
+          {% for item in page.faqs %}
+          <details class="faq-item">
+            <summary>{{ item.question }}</summary>
+            <p>{{ item.answer }}</p>
+          </details>
+          {% endfor %}
+        </section>
+
+        <section class="landing-section landing-related">
+          <h2>{{ page.related_heading }}</h2>
+          <ul class="landing-related-links">
+            {% for link in page.related %}
+            <li><a href="/{{ link.slug }}">{{ link.label }}</a></li>
+            {% endfor %}
+            <li><a href="{{ url_for('how_to_use') }}">{{ page.how_to_use_label }}</a></li>
+            <li><a href="{{ url_for('contact') }}">{{ page.contact_label }}</a></li>
+          </ul>
+        </section>
+      </main>
+
+      <footer class="site-footer">
+        <div class="footer-main">
+          <div class="footer-brand">
+            <a class="brand" href="{{ url_for('home') }}" aria-label="YouAreNext home">
+              <img class="brand-logo" src="{{ url_for('branding_asset', asset_name='logo.png', v='3') }}" alt="YouAreNext" />
+            </a>
+            <p>Make room for what matters.<br />Less waiting starts here.</p>
+          </div>
+          <div class="footer-links">
+            <div><strong>Explore</strong><a href="{{ url_for('home') }}">Find a service</a><a href="{{ url_for('how_to_use') }}">How it works</a></div>
+            <div><strong>For business</strong><a href="/queue-for-salons">Queue for salons</a><a href="/queue-for-clinics">Queue for clinics</a><a href="/queue-for-shops">Queue for shops</a><a href="/hi/queue-management">हिंदी में जानकारी</a></div>
+            <div><strong>Say hello</strong><a href="{{ url_for('contact') }}">Contact us</a><a href="{{ url_for('privacy_terms') }}">Privacy &amp; terms</a></div>
+          </div>
+        </div>
+        <div class="footer-bottom"><span>© 2026 YouAreNext. Your time is yours.</span><span>Made for the in-between moments. <b>✳</b></span></div>
+      </footer>
+    </div>
+  </body>
+</html>
