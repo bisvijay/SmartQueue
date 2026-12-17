@@ -710,6 +710,125 @@ class ApiTests(unittest.TestCase):
         self.assertIn(b"Next milestone: 10 customers served", dashboard.data)
         self.assertIn(b"Share on WhatsApp", dashboard.data)
 
+    def test_late_customer_moves_to_end_and_provider_upgrade_needs_reason(self):
+        provider_user = self.create_account("provider", "reorder-owner@example.com")
+        provider_id = str(provider_user["providerId"])
+        provider = self.store.get("providers", provider_id)
+        provider["serviceDuration"] = 10
+        self.store.put("providers", provider_id, provider, provider)
+
+        entries = {}
+        for name in ("Late Guest", "Second Guest", "Third Guest"):
+            visitor = self.app.test_client()
+            joined = self.public_join(visitor, provider_id, {"name": name})
+            self.assertEqual(joined.status_code, 303)
+            entries[name] = next(
+                entry for entry in self.store.list("queues")
+                if entry["customerName"] == name
+            )
+        late = entries["Late Guest"]
+        # QR joiners are not checked in until the provider marks them.
+        self.assertNotIn("arrivedAt", late)
+
+        # Predicted turn 30 minutes ago with a 10-minute service: late by
+        # more than 2x service time, at the front, not arrived.
+        late["predictedTurnAt"] = (
+            datetime.now(timezone.utc) - timedelta(minutes=30)
+        ).isoformat()
+        self.store.put("queues", late["id"], late, late)
+
+        self.login_account("reorder-owner@example.com")
+        queues = self.client.get(f"/api/providers/{provider_id}/queues").json["queues"]
+        self.assertEqual(
+            [entry["customerName"] for entry in queues],
+            ["Second Guest", "Third Guest", "Late Guest"],
+        )
+        demoted = queues[-1]
+        self.assertTrue(demoted["movedToEnd"])
+        self.assertEqual(demoted["lateDemotions"], 1)
+        self.assertEqual(demoted["orderHistory"][-1]["type"], "late_demotion")
+        self.assertEqual(demoted["orderHistory"][-1]["from"], 1)
+        self.assertEqual(demoted["orderHistory"][-1]["to"], 3)
+
+        # The customer shows up: provider marks arrived, then upgrades
+        # them back to next with a justification.
+        arrived = self.client.post(
+            f"/api/providers/{provider_id}/queues/{late['id']}/arrived",
+            json={"arrived": True},
+        )
+        self.assertEqual(arrived.status_code, 200)
+        no_reason = self.client.post(
+            f"/api/providers/{provider_id}/queues/{late['id']}/move",
+            json={"target": "next"},
+        )
+        self.assertEqual(no_reason.status_code, 400)
+        other_no_note = self.client.post(
+            f"/api/providers/{provider_id}/queues/{late['id']}/move",
+            json={"target": "next", "reason": "Other"},
+        )
+        self.assertEqual(other_no_note.status_code, 400)
+        moved = self.client.post(
+            f"/api/providers/{provider_id}/queues/{late['id']}/move",
+            json={
+                "target": "next",
+                "reason": "Customer arrived — genuine delay",
+            },
+        )
+        self.assertEqual(moved.status_code, 200, moved.get_data(as_text=True))
+        self.assertEqual(moved.json["fromPosition"], 3)
+        self.assertEqual(moved.json["toPosition"], 1)
+        queues = self.client.get(f"/api/providers/{provider_id}/queues").json["queues"]
+        self.assertEqual(
+            [entry["customerName"] for entry in queues],
+            ["Late Guest", "Second Guest", "Third Guest"],
+        )
+        self.assertTrue(queues[0]["arrived"])
+        self.assertFalse(queues[0]["movedToEnd"])
+
+        # The audit trail is in Reports with the justification.
+        report = self.client.get(
+            f"/api/providers/{provider_id}/reports?period=all"
+        ).json["report"]
+        change_types = [change["type"] for change in report["queueChanges"]]
+        self.assertIn("late_demotion", change_types)
+        self.assertIn("arrived", change_types)
+        upgrade = next(
+            change for change in report["queueChanges"]
+            if change["type"] == "upgrade"
+        )
+        self.assertEqual(upgrade["reason"], "Customer arrived — genuine delay")
+        self.assertEqual((upgrade["from"], upgrade["to"]), (3, 1))
+
+        # Arrived customers are never demoted, even when very late.
+        late = self.store.get("queues", late["id"])
+        late["predictedTurnAt"] = (
+            datetime.now(timezone.utc) - timedelta(hours=2)
+        ).isoformat()
+        self.store.put("queues", late["id"], late, late)
+        queues = self.client.get(f"/api/providers/{provider_id}/queues").json["queues"]
+        self.assertEqual(queues[0]["customerName"], "Late Guest")
+
+        # After two demotions the system stops and leaves it to the shop.
+        late = self.store.get("queues", late["id"])
+        late.pop("arrivedAt", None)
+        late["lateDemotions"] = 2
+        self.store.put("queues", late["id"], late, late)
+        queues = self.client.get(f"/api/providers/{provider_id}/queues").json["queues"]
+        self.assertEqual(queues[0]["customerName"], "Late Guest")
+        self.assertFalse(queues[0]["movedToEnd"])
+
+        # Provider-added walk-ins are checked in by definition.
+        walk_in = self.client.post(
+            f"/api/providers/{provider_id}/walk-ins",
+            json={"name": "Counter Guest"},
+        )
+        self.assertEqual(walk_in.status_code, 201, walk_in.get_data(as_text=True))
+        counter = next(
+            entry for entry in self.store.list("queues")
+            if entry["customerName"] == "Counter Guest"
+        )
+        self.assertIn("arrivedAt", counter)
+
     def test_admin_can_approve_reject_and_provider_can_request_rereview(self):
         provider_owner = self.create_account(
             "provider",

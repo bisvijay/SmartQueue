@@ -58,6 +58,13 @@
             {% if view.predictedTurnLabel %}<div><span class="queue-number" id="status-turn">{{ view.predictedTurnLabel }}</span><span class="queue-label">Predicted turn</span></div>{% endif %}
           </div>
           <p class="public-walkin-intro">We’ll keep your place. This page updates on its own — keep it open or come back to this link.</p>
+          {% if view.movedToEnd %}
+          <p class="queue-status-alert">Your turn time passed, so you’ve been moved to the end of the queue. Please check in at the counter when you arrive — the shop can move you up if there’s a good reason.</p>
+          {% elif view.arrived %}
+          <p class="queue-status-note">You’re checked in. Please wait nearby — the shop knows you’re here.</p>
+          {% else %}
+          <p class="queue-status-note">When you reach the shop, show your token at the counter so they can mark you arrived. If your turn passes and you haven’t checked in, you may be moved to the end of the queue.</p>
+          {% endif %}
           {% endif %}
           <form method="post" action="{{ url_for('queue_status_leave', token=token) }}">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
@@ -82,6 +89,7 @@
     <script>
       (() => {
         const currentStatus = {{ view.status|tojson }};
+        const currentFlags = {{ [view.arrived, view.movedToEnd]|tojson }};
         const token = window.location.pathname.split("/").pop();
         async function refresh() {
           try {
@@ -89,6 +97,7 @@
             if (!response.ok) { window.location.reload(); return; }
             const data = await response.json();
             if (data.status !== currentStatus) { window.location.reload(); return; }
+            if (JSON.stringify([data.arrived, data.movedToEnd]) !== JSON.stringify(currentFlags)) { window.location.reload(); return; }
             const set = (id, value) => { const el = document.getElementById(id); if (el && value !== null && value !== undefined) el.textContent = value; };
             set("status-position", data.position);
             set("status-ahead", data.peopleAhead);

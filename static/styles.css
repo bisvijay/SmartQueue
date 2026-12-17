@@ -921,3 +921,22 @@ html[data-theme="peacock"] {
   .ad-slot-home { position: static; transform: none; width: auto; margin: 0 0 20px; }
   .ad-slot-home .ad-creative { height: 240px; }
 }
+
+/* Queue reordering: check-in, late demotion, provider upgrade */
+.table-status.arrived { background: #e4f2e2; color: #2f6b2c; }
+.table-status.late { background: #fde8e0; color: #9a3d16; }
+.move-panel { display: grid; gap: 10px; padding: 14px; margin: 4px 0 10px; border: 1px solid #e3e8dd; border-radius: 10px; background: #fbfcf8; }
+.move-panel-title { font-size: 14px; }
+.move-panel-note { margin: 0; color: #6d776d; font-size: 12px; }
+.move-panel-field { display: grid; gap: 6px; font-size: 12px; font-weight: 700; }
+.move-target, .move-note { padding: 9px 10px; border: 1px solid #d8dfd2; border-radius: 8px; font: inherit; font-size: 13px; background: #fff; }
+.move-reasons { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.move-reasons-label { font-size: 12px; font-weight: 700; width: 100%; }
+.move-reason-chip { display: inline-flex; gap: 6px; align-items: center; padding: 7px 10px; border: 1px solid #d8dfd2; border-radius: 999px; background: #fff; font-size: 12px; cursor: pointer; }
+.move-reason-chip:has(input:checked) { border-color: #2f6b2c; background: #eef6ec; font-weight: 700; }
+.move-panel-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.queue-changes-heading { margin: 18px 0 4px; font-size: 15px; }
+.queue-changes-note { margin: 0 0 8px; color: #6d776d; font-size: 12px; }
+.queue-change-row { display: flex; justify-content: space-between; gap: 14px; padding: 7px 2px; border-top: 1px solid #eef0ea; font-size: 12px; }
+.queue-change-time { color: #899188; white-space: nowrap; }
+.queue-status-alert { margin: 12px 0 0; padding: 10px 12px; border-radius: 8px; background: #fde8e0; color: #7a2f10; font-size: 12px; text-align: center; }

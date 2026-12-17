@@ -411,7 +411,9 @@
             </div>
             <div class="queue-table-heading"><span class="heading-customer">CUSTOMER</span><span class="heading-service">SERVICE</span><span class="heading-wait">WAIT</span><span class="heading-predicted">PREDICTED</span><span class="heading-action">STATUS / ACTION</span></div>
             <div id="queue-rows" aria-live="polite" data-service-duration="{{ provider.serviceDuration|default(15) }}">
+              {% set waiting_ns = namespace(position=0) %}
               {% for entry in provider_queue %}
+              {% if entry.status == 'waiting' and not entry.buffer %}{% set waiting_ns.position = waiting_ns.position + 1 %}{% endif %}
               <div class="queue-table-row" data-queue-id="{{ entry.id }}">
                 <div class="customer-cell"><span class="customer-avatar avatar-{{ loop.index0 % 5 + 1 }}">{{ entry.customerName[:2]|upper }}</span><span><strong data-i18n-name>{{ entry.customerName }}</strong>{% if entry.tokenNumber %} <span class="token-badge">Token {{ entry.tokenNumber }}</span>{% endif %}<small class="customer-contact">{% if entry.customerPhone %}{{ entry.customerPhone }}{% endif %}{% if entry.customerPhone and entry.customerEmail %} · {% endif %}{% if entry.customerEmail %}{{ entry.customerEmail }}{% endif %}{% if entry.customerAddress %} · {{ entry.customerAddress }}{% endif %}{% if not entry.customerPhone and not entry.customerEmail and not entry.customerAddress and not entry.customerService %}{% if entry.status == 'serving' %}Service in progress{% else %}Joined {{ entry.createdAt[:16]|replace('T', ' ') }}{% endif %}{% endif %}</small></span></div>
                 <span class="service-cell">{% if entry.customerService %}{% for name in entry.customerService.split(', ') %}<span class="service-pill">{{ name }}</span>{% endfor %}{% else %}—{% endif %}</span>
@@ -423,6 +425,9 @@
                   <button class="button button-complete queue-action" data-action="complete" data-queue-id="{{ entry.id }}" type="button">Complete</button>
                   {% else %}
                   {% if entry.buffer %}<span class="table-status buffer">Buffer waitlist</span>{% elif entry.carriedOver %}<span class="table-status carried">Carried over</span>{% else %}<span class="table-status waiting">{% if loop.first %}Next up{% else %}Waiting{% endif %}</span>{% endif %}
+                  {% if entry.movedToEnd %}<span class="table-status late">Moved to end — late</span>{% endif %}
+                  {% if entry.arrived %}<span class="table-status arrived">Arrived ✓</span>{% elif not entry.buffer %}<button class="button button-outline queue-action" data-action="arrived" data-queue-id="{{ entry.id }}" type="button">Mark arrived</button>{% endif %}
+                  {% if not entry.buffer and waiting_ns.position > 1 %}<button class="button button-outline queue-action" data-action="move" data-queue-id="{{ entry.id }}" data-position="{{ waiting_ns.position }}" data-name="{{ entry.customerName }}" type="button">Move up</button>{% endif %}
                   <button class="button button-outline queue-action" data-action="serve" data-queue-id="{{ entry.id }}" type="button" {% if serving_slots_full %}disabled{% endif %}>Start service</button>
                   <button class="button button-outline queue-action queue-remove" data-action="remove" data-queue-id="{{ entry.id }}" type="button">Remove</button>
                   {% endif %}
@@ -565,6 +570,7 @@
           <div class="report-stats" id="report-stats"></div>
           <div class="health-bars" id="report-chart"></div>
           <div class="report-services" id="report-services"></div>
+          <div class="report-queue-changes" id="report-queue-changes"></div>
         </section>
         <section class="dashboard-card reviews-card" data-provider-panel="reports" hidden>
           <div class="dashboard-card-heading"><div><p class="eyebrow">FEEDBACK</p><h2>Customer reviews</h2></div><span class="live-tag" id="provider-reviews-summary"></span></div>

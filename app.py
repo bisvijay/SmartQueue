@@ -415,9 +415,22 @@ def create_app(test_config=None):
         provider["contactPhone"] = provider.get("contactPhone") or (owner.get("phone") if owner else None)
         return provider
 
+    def entry_order_key(entry):
+        """Position key for the waiting line. Defaults to join time, so
+        untouched entries stay in join order; late demotion and provider
+        upgrades rewrite it. Stored in the entry record (app_data), so no
+        migration is needed."""
+        key = entry.get("orderKey")
+        if isinstance(key, (int, float)) and not isinstance(key, bool):
+            return float(key)
+        try:
+            return datetime.fromisoformat(entry.get("createdAt", "")).timestamp()
+        except (TypeError, ValueError):
+            return 0.0
+
     def active_provider_queues(provider_id):
-        # Serving first, then regular waiting in join order, then the buffer
-        # waitlist in join order.
+        # Serving first, then regular waiting in queue order, then the
+        # buffer waitlist in queue order.
         return sorted(
             (
                 entry for entry in store.list("queues")
@@ -427,9 +440,120 @@ def create_app(test_config=None):
             key=lambda entry: (
                 entry.get("status") != "serving",
                 bool(entry.get("buffer")),
+                entry_order_key(entry),
                 entry.get("createdAt", ""),
             ),
         )
+
+    def waiting_line(entries):
+        """Regular waiting customers (not serving, not buffer) in order."""
+        return [
+            entry for entry in entries
+            if entry.get("status") == "waiting" and not entry.get("buffer")
+        ]
+
+    def log_order_change(entry, kind, from_position=None, to_position=None,
+                         reason=None, note=None):
+        history = entry.get("orderHistory")
+        if not isinstance(history, list):
+            history = []
+        event = {
+            "type": kind,
+            "at": datetime.now(timezone.utc).isoformat(),
+            "by": "system" if kind == "late_demotion" else "provider",
+        }
+        if from_position is not None:
+            event["from"] = from_position
+        if to_position is not None:
+            event["to"] = to_position
+        if reason:
+            event["reason"] = reason
+        if note:
+            event["note"] = note
+        history.append(event)
+        entry["orderHistory"] = history[-50:]
+
+    def refresh_predicted_turn(provider, entry):
+        """Reset an entry's predicted turn after a reorder, so the late
+        clock measures from its new place in line."""
+        active = active_provider_queues(provider["id"])
+        position = next(
+            (index for index, item in enumerate(active) if item["id"] == entry["id"]),
+            None,
+        )
+        if position is None:
+            return
+        wait = total_wait_minutes(provider, active[:position])
+        entry["wait"] = wait
+        entry["predictedWaitMinutes"] = wait
+        entry["predictedTurnAt"] = (
+            datetime.now(timezone.utc) + timedelta(minutes=wait)
+        ).isoformat()
+
+    MAX_LATE_DEMOTIONS = 2
+
+    def apply_late_demotions(provider):
+        """Move late customers to the end of the waiting line.
+
+        A customer is late when their predicted turn passed more than
+        twice their service time ago, they have not been marked arrived
+        by the provider, and their turn is effectively now (they are
+        within the next `staff` waiting places). Customers further back
+        are never demoted for the shop running slow, arrived customers
+        are never demoted, and nobody is demoted when there is no one
+        behind them to benefit. After MAX_LATE_DEMOTIONS the entry is
+        left for the provider to decide. Must be called inside a store
+        transaction; persists changed entries."""
+        if provider.get("status") != "Open" or provider_is_frozen(provider):
+            return False
+        changed = False
+        for _ in range(20):
+            entries = active_provider_queues(provider["id"])
+            waiting = waiting_line(entries)
+            staff = provider_staff_limit(provider)
+            now_utc = datetime.now(timezone.utc)
+            demoted = False
+            for index, entry in enumerate(waiting):
+                if index >= staff or index == len(waiting) - 1:
+                    break
+                if entry.get("arrivedAt"):
+                    continue
+                if int(entry.get("lateDemotions") or 0) >= MAX_LATE_DEMOTIONS:
+                    continue
+                try:
+                    predicted = datetime.fromisoformat(entry.get("predictedTurnAt", ""))
+                except (TypeError, ValueError):
+                    continue
+                if predicted.tzinfo is None:
+                    predicted = predicted.replace(tzinfo=timezone.utc)
+                grace = timedelta(
+                    minutes=2 * visit_minutes(provider, entry.get("service"))
+                )
+                if now_utc <= predicted + grace:
+                    continue
+                entry["orderKey"] = max(
+                    entry_order_key(item) for item in waiting
+                ) + 60
+                entry["lateDemotions"] = int(entry.get("lateDemotions") or 0) + 1
+                entry["demotedAt"] = now_utc.isoformat()
+                log_order_change(
+                    entry, "late_demotion",
+                    from_position=index + 1, to_position=len(waiting),
+                    reason="Late by more than 2× service time",
+                )
+                store.put("queues", entry["id"], entry, entry)
+                refresh_predicted_turn(provider, entry)
+                store.put("queues", entry["id"], entry, entry)
+                log.info(
+                    "queue.late_demotion queue=%s provider=%s from=%s to=%s",
+                    entry["id"], provider["id"], index + 1, len(waiting),
+                )
+                changed = True
+                demoted = True
+                break
+            if not demoted:
+                break
+        return changed
 
     def provider_service_minutes(provider):
         """Configured minutes per service name; anything unusable is ignored."""
@@ -797,6 +921,9 @@ def create_app(test_config=None):
                 "duration": visit_minutes(provider, entry.get("service")),
                 "buffer": bool(entry.get("buffer")),
                 "carriedOver": bool(entry.get("carriedOver")),
+                "arrived": bool(entry.get("arrivedAt")),
+                "movedToEnd": bool(entry.get("demotedAt")),
+                "lateDemotions": int(entry.get("lateDemotions") or 0),
             }
             if entry.get("status") == "serving":
                 visible["estimatedWait"] = 0
@@ -908,6 +1035,8 @@ def create_app(test_config=None):
             "peopleAhead": 0,
             "wait": 0,
             "predictedTurnLabel": None,
+            "arrived": bool(entry.get("arrivedAt")),
+            "movedToEnd": bool(entry.get("demotedAt")),
         }
         if provider is None or entry.get("status") not in {"waiting", "serving"}:
             return view
@@ -998,6 +1127,11 @@ def create_app(test_config=None):
         }
         if device_id:
             entry["deviceId"] = device_id
+        if source == "walk-in":
+            # The provider added them at the counter, so they are here.
+            # QR/app joiners are marked arrived by the provider instead;
+            # a customer-side check-in would be tapped from home.
+            entry["arrivedAt"] = now_utc.isoformat()
         store.create("queues", entry["id"], entry, entry)
         log.info(
             "queue.walk_in queue=%s provider=%s service=%s",
@@ -1872,6 +2006,12 @@ def create_app(test_config=None):
                 return redirect(url_for("login"))
             provider = provider_with_contact(provider)
             provider["approvalStatus"] = provider_approval_status(provider)
+            with store.transaction():
+                store.lock_providers([provider["id"]])
+                fresh_provider = store.get("providers", str(provider["id"]))
+                if fresh_provider is not None and apply_late_demotions(fresh_provider):
+                    refresh_provider_metrics(fresh_provider)
+                    store.put("providers", str(fresh_provider["id"]), fresh_provider, fresh_provider)
             provider_queue = provider_queue_view(provider)
             serving_slots_full = (
                 sum(1 for entry in provider_queue if entry.get("status") == "serving")
@@ -2557,9 +2697,12 @@ def create_app(test_config=None):
             with store.transaction():
                 store.lock_providers([entry["providerId"]])
                 provider = store.get("providers", str(entry["providerId"]))
-                if provider is not None and apply_day_rollover(provider):
-                    refresh_provider_metrics(provider)
-                    store.put("providers", str(provider["id"]), provider, provider)
+                if provider is not None:
+                    rolled = apply_day_rollover(provider)
+                    demoted = apply_late_demotions(provider)
+                    if rolled or demoted:
+                        refresh_provider_metrics(provider)
+                        store.put("providers", str(provider["id"]), provider, provider)
             entry = store.get("queues", entry["id"]) or entry
         if entry is None:
             return render_template(
@@ -2580,6 +2723,14 @@ def create_app(test_config=None):
         entry = find_queue_by_public_token(token)
         if entry is None:
             raise ApiError(404, "This place in line is no longer active.")
+        if entry.get("status") == "waiting":
+            with store.transaction():
+                store.lock_providers([entry["providerId"]])
+                provider = store.get("providers", str(entry["providerId"]))
+                if provider is not None and apply_late_demotions(provider):
+                    refresh_provider_metrics(provider)
+                    store.put("providers", str(provider["id"]), provider, provider)
+            entry = store.get("queues", entry["id"]) or entry
         return jsonify(queue_status_view(entry))
 
     @app.post("/queue/<token>/leave")
@@ -2645,7 +2796,9 @@ def create_app(test_config=None):
             with store.transaction():
                 store.lock_providers([provider_id])
                 provider = require_provider(provider_id)
-                if apply_day_rollover(provider):
+                rolled = apply_day_rollover(provider)
+                demoted = apply_late_demotions(provider) if queue_status == "active" else False
+                if rolled or demoted:
                     refresh_provider_metrics(provider)
                     store.put("providers", str(provider["id"]), provider, provider)
         if queue_status == "active":
@@ -2764,6 +2917,29 @@ def create_app(test_config=None):
             }
             for name, count in sorted(service_counts.items(), key=lambda item: (-item[1], item[0]))
         ]
+        # Audit trail for queue reordering: late demotions, provider
+        # upgrades (with their justification), and check-ins.
+        queue_changes = []
+        for entry in entries:
+            history = entry.get("orderHistory")
+            if not isinstance(history, list):
+                continue
+            for event in history:
+                if not isinstance(event, dict) or not in_window(event.get("at")):
+                    continue
+                queue_changes.append({
+                    "at": event.get("at"),
+                    "type": event.get("type"),
+                    "by": event.get("by"),
+                    "from": event.get("from"),
+                    "to": event.get("to"),
+                    "reason": event.get("reason"),
+                    "note": event.get("note"),
+                    "customerName": entry.get("customerName") or "Customer",
+                    "tokenNumber": entry.get("tokenNumber"),
+                })
+        queue_changes.sort(key=lambda event: event["at"] or "", reverse=True)
+        queue_changes = queue_changes[:50]
         return {
             "period": period,
             "label": label,
@@ -2776,6 +2952,7 @@ def create_app(test_config=None):
             "avgServiceMinutes": round(sum(durations) / len(durations)) if durations else 0,
             "totalServiceMinutes": round(sum(durations)),
             "services": services,
+            "queueChanges": queue_changes,
             "_waitTotal": sum(waits),
             "_waitCount": len(waits),
             "_serviceTotal": sum(durations),
@@ -3287,6 +3464,10 @@ def create_app(test_config=None):
             store.lock_providers([provider_id])
             _, provider = require_owned_provider(provider_id)
             ensure_provider_can_operate(provider)
+            # A late no-show at the front goes to the end before we pick
+            # who is next, so Start next never starts an absent customer
+            # while arrived customers wait behind them.
+            apply_late_demotions(provider)
             active = active_provider_queues(provider_id)
             if sum(1 for queue in active if queue.get("status") == "serving") >= provider_staff_limit(provider):
                 raise ApiError(409, "All your staff are busy. Complete a service before starting another.")
@@ -3296,6 +3477,8 @@ def create_app(test_config=None):
             entry = waiting[0]
             entry["status"] = "serving"
             entry["startedAt"] = datetime.now(timezone.utc).isoformat()
+            entry["arrivedAt"] = entry.get("arrivedAt") or entry["startedAt"]
+            entry.pop("demotedAt", None)
             record_prediction_outcome(entry)
             store.put("queues", entry["id"], entry, entry)
             log.info("queue.call_next queue=%s provider=%s", entry["id"], provider["id"])
@@ -3739,6 +3922,8 @@ def create_app(test_config=None):
                     raise ApiError(409, "All your staff are busy. Complete a service before starting another.")
                 queue["status"] = "serving"
                 queue["startedAt"] = datetime.now(timezone.utc).isoformat()
+                queue["arrivedAt"] = queue.get("arrivedAt") or queue["startedAt"]
+                queue.pop("demotedAt", None)
                 record_prediction_outcome(queue)
             elif body["action"] == "complete":
                 if queue.get("status") != "serving":
@@ -3775,7 +3960,10 @@ def create_app(test_config=None):
                 now_utc = datetime.now(timezone.utc)
                 queue["status"] = "waiting"
                 queue["createdAt"] = now_utc.isoformat()
-                for field in ("startedAt", "completedAt", "endedAt", "removedAt", "removeReason", "carriedOver"):
+                # Restored because they showed up: checked in, end of line.
+                queue["arrivedAt"] = now_utc.isoformat()
+                queue["orderKey"] = now_utc.timestamp()
+                for field in ("startedAt", "completedAt", "endedAt", "removedAt", "removeReason", "carriedOver", "demotedAt"):
                     queue.pop(field, None)
                 active = active_provider_queues(provider_id)
                 wait_minutes = total_wait_minutes(provider, active)
@@ -3800,6 +3988,130 @@ def create_app(test_config=None):
             refresh_provider_metrics(provider)
             store.put("providers", str(provider["id"]), provider, provider)
             return jsonify(queue=queue, providers=store.list("providers"))
+
+    @app.post("/api/providers/<provider_id>/queues/<queue_id>/arrived")
+    def mark_queue_arrived(provider_id, queue_id):
+        # Provider-side check-in only: the provider can see the customer
+        # at the counter. A customer-side button would be tapped from
+        # home and defeat the late rule.
+        body = request.get_json(silent=True) or {}
+        if not isinstance(body, dict) or set(body) - {"arrived"}:
+            raise ApiError(400, "Send arrived as true or false.")
+        arrived = body.get("arrived", True)
+        if not isinstance(arrived, bool):
+            raise ApiError(400, "Send arrived as true or false.")
+        if not CLIENT_ID.fullmatch(queue_id):
+            raise ApiError(400, "A valid queue ID is required.")
+        with store.transaction():
+            store.lock_providers([provider_id])
+            _, provider = require_owned_provider(provider_id)
+            queue = store.get("queues", queue_id)
+            if not queue or str(queue.get("providerId")) != provider_id:
+                raise ApiError(404, "Queue entry not found.")
+            if queue.get("status") != "waiting":
+                raise ApiError(409, "Only waiting customers can be marked arrived.")
+            if arrived:
+                queue["arrivedAt"] = queue.get("arrivedAt") or datetime.now(timezone.utc).isoformat()
+                queue.pop("demotedAt", None)
+                log_order_change(queue, "arrived")
+            else:
+                queue.pop("arrivedAt", None)
+                log_order_change(queue, "arrival_removed")
+            store.put("queues", queue["id"], queue, queue)
+            log.info(
+                "queue.arrived queue=%s provider=%s arrived=%s",
+                queue["id"], provider["id"], arrived,
+            )
+            return jsonify(ok=True, arrived=arrived)
+
+    MOVE_REASONS = {
+        "Customer arrived — genuine delay",
+        "Senior citizen / medical",
+        "Regular customer",
+        "Our mistake",
+        "Other",
+    }
+
+    @app.post("/api/providers/<provider_id>/queues/<queue_id>/move")
+    def move_queue_entry(provider_id, queue_id):
+        # Provider upgrade with a mandatory justification. The reason is
+        # the fairness guardrail: moving someone up is allowed, silently
+        # is not. Every move lands in the entry's order history and the
+        # Reports queue-changes list.
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict) or set(body) - {"target", "reason", "note"}:
+            raise ApiError(400, "Send a target position and a reason.")
+        reason = body.get("reason")
+        if not isinstance(reason, str) or reason.strip() not in MOVE_REASONS:
+            raise ApiError(400, "Choose a reason for moving this customer up.")
+        note = body.get("note") or ""
+        if not isinstance(note, str) or len(note.strip()) > 200:
+            raise ApiError(400, "Note must be no longer than 200 characters.")
+        if reason.strip() == "Other" and not note.strip():
+            raise ApiError(400, "Add a short note when the reason is Other.")
+        if not CLIENT_ID.fullmatch(queue_id):
+            raise ApiError(400, "A valid queue ID is required.")
+        with store.transaction():
+            store.lock_providers([provider_id])
+            _, provider = require_owned_provider(provider_id)
+            ensure_provider_can_operate(provider)
+            queue = store.get("queues", queue_id)
+            if not queue or str(queue.get("providerId")) != provider_id:
+                raise ApiError(404, "Queue entry not found.")
+            if queue.get("status") != "waiting" or queue.get("buffer"):
+                raise ApiError(409, "Only waiting customers in the regular queue can be moved up.")
+            waiting = waiting_line(active_provider_queues(provider_id))
+            current = next(
+                (index for index, item in enumerate(waiting) if item["id"] == queue_id),
+                None,
+            )
+            if current is None:
+                raise ApiError(409, "This customer is no longer in the waiting line.")
+            target = body.get("target")
+            if target == "next":
+                target_index = 0
+            elif target == "up":
+                target_index = current - 1
+            elif isinstance(target, int) and not isinstance(target, bool):
+                target_index = target - 1
+            else:
+                raise ApiError(400, "Choose where to move this customer.")
+            if target_index < 0 or target_index >= current:
+                raise ApiError(400, "Choose a position ahead of their current place.")
+            if target_index == 0:
+                queue["orderKey"] = entry_order_key(waiting[0]) - 60
+            else:
+                before = entry_order_key(waiting[target_index - 1])
+                after = entry_order_key(waiting[target_index])
+                if after - before < 0.0001:
+                    # Keys squeezed together by repeated moves: respace
+                    # the whole line, preserving order, then retry.
+                    base = entry_order_key(waiting[0])
+                    for offset, item in enumerate(waiting):
+                        item["orderKey"] = base + offset * 60
+                        store.put("queues", item["id"], item, item)
+                    before = base + (target_index - 1) * 60
+                    after = base + target_index * 60
+                queue["orderKey"] = (before + after) / 2
+            # They are at the counter asking, so they have arrived.
+            queue["arrivedAt"] = queue.get("arrivedAt") or datetime.now(timezone.utc).isoformat()
+            queue.pop("demotedAt", None)
+            log_order_change(
+                queue, "upgrade",
+                from_position=current + 1, to_position=target_index + 1,
+                reason=reason.strip(), note=note.strip() or None,
+            )
+            store.put("queues", queue["id"], queue, queue)
+            refresh_predicted_turn(provider, queue)
+            store.put("queues", queue["id"], queue, queue)
+            refresh_provider_metrics(provider)
+            store.put("providers", str(provider["id"]), provider, provider)
+            log.info(
+                "queue.upgrade queue=%s provider=%s from=%s to=%s reason=%s",
+                queue["id"], provider["id"], current + 1, target_index + 1,
+                reason.strip(),
+            )
+            return jsonify(ok=True, fromPosition=current + 1, toPosition=target_index + 1)
 
     @app.post("/api/favorites/<provider_id>")
     def add_favorite(provider_id):

@@ -475,6 +475,11 @@
       const showingDequeued = filter === "dequeued";
       const servingCount = queues.filter((entry) => entry.status === "serving").length;
       const slotsFull = servingCount >= staffCount;
+      const waitingPositions = new Map(
+        queues
+          .filter((entry) => entry.status === "waiting" && !entry.buffer)
+          .map((entry, position) => [entry.id, position + 1]),
+      );
       let visibleCount = 0;
       for (const [index, entry] of queues.entries()) {
         if (activeServiceFilter !== "all" && !(entry.customerService || "").split(", ").includes(activeServiceFilter)) continue;
@@ -536,6 +541,26 @@
             appendText(action, "span", "table-status carried", "Carried over");
           } else {
             appendText(action, "span", "table-status waiting", index === 0 ? "Next up" : "Waiting");
+          }
+          if (entry.movedToEnd) {
+            appendText(action, "span", "table-status late", "Moved to end — late");
+          }
+          if (entry.arrived) {
+            appendText(action, "span", "table-status arrived", "Arrived ✓");
+          } else if (!entry.buffer) {
+            const arrivedButton = appendText(action, "button", "button button-outline queue-action", "Mark arrived");
+            arrivedButton.type = "button";
+            arrivedButton.dataset.action = "arrived";
+            arrivedButton.dataset.queueId = entry.id;
+          }
+          const waitingPosition = waitingPositions.get(entry.id);
+          if (waitingPosition && waitingPosition > 1) {
+            const moveButton = appendText(action, "button", "button button-outline queue-action", "Move up");
+            moveButton.type = "button";
+            moveButton.dataset.action = "move";
+            moveButton.dataset.queueId = entry.id;
+            moveButton.dataset.position = String(waitingPosition);
+            moveButton.dataset.name = entry.customerName || "Customer";
           }
           const button = appendText(action, "button", "button button-outline queue-action", "Start service");
           button.type = "button";
@@ -657,9 +682,111 @@
         showError(error.message);
       }
     });
+    const MOVE_REASONS = [
+      "Customer arrived — genuine delay",
+      "Senior citizen / medical",
+      "Regular customer",
+      "Our mistake",
+      "Other",
+    ];
+    function openMovePanel(button) {
+      queueRows.querySelector(".move-panel")?.remove();
+      const row = button.closest(".queue-table-row");
+      const position = Number(button.dataset.position) || 2;
+      const panel = document.createElement("div");
+      panel.className = "move-panel";
+      appendText(panel, "strong", "move-panel-title", `Move ${button.dataset.name || "customer"} up in the queue`);
+      appendText(panel, "p", "move-panel-note", "A reason is required and is saved in Reports, so every upgrade has a justification on record.");
+      const targetLabel = appendText(panel, "label", "move-panel-field", "Move to");
+      const targetSelect = document.createElement("select");
+      targetSelect.className = "move-target";
+      const addOption = (value, label) => {
+        const option = document.createElement("option");
+        option.value = value;
+        option.textContent = label;
+        targetSelect.append(option);
+      };
+      addOption("next", "Make next");
+      if (position > 2) addOption("up", "Move up one place");
+      for (let place = 2; place < position; place += 1) {
+        addOption(String(place), `Position ${place}`);
+      }
+      targetLabel.append(targetSelect);
+      panel.append(targetLabel);
+      const reasonGroup = document.createElement("div");
+      reasonGroup.className = "move-reasons";
+      appendText(reasonGroup, "span", "move-reasons-label", "Reason");
+      for (const reason of MOVE_REASONS) {
+        const chip = document.createElement("label");
+        chip.className = "move-reason-chip";
+        const radio = document.createElement("input");
+        radio.type = "radio";
+        radio.name = "move-reason";
+        radio.value = reason;
+        chip.append(radio);
+        appendText(chip, "span", "", reason);
+        reasonGroup.append(chip);
+      }
+      panel.append(reasonGroup);
+      const noteInput = document.createElement("input");
+      noteInput.className = "move-note";
+      noteInput.type = "text";
+      noteInput.maxLength = 200;
+      noteInput.placeholder = "Note (required for Other)";
+      panel.append(noteInput);
+      const actions = document.createElement("div");
+      actions.className = "move-panel-actions";
+      const confirmButton = appendText(actions, "button", "button button-dark", "Confirm move");
+      confirmButton.type = "button";
+      const cancelButton = appendText(actions, "button", "button button-outline", "Cancel");
+      cancelButton.type = "button";
+      panel.append(actions);
+      cancelButton.addEventListener("click", () => panel.remove());
+      confirmButton.addEventListener("click", async () => {
+        const reason = panel.querySelector('input[name="move-reason"]:checked')?.value;
+        if (!reason) {
+          showError("Choose a reason for moving this customer up.");
+          return;
+        }
+        const rawTarget = targetSelect.value;
+        const target = rawTarget === "next" || rawTarget === "up" ? rawTarget : Number(rawTarget);
+        confirmButton.disabled = true;
+        try {
+          await api(`/api/providers/${encodeURIComponent(providerId)}/queues/${encodeURIComponent(button.dataset.queueId)}/move`, {
+            method: "POST",
+            body: JSON.stringify({ target, reason, note: noteInput.value.trim() }),
+          });
+          panel.remove();
+          await refreshProviderQueue();
+        } catch (error) {
+          confirmButton.disabled = false;
+          showError(error.message);
+        }
+      });
+      row.after(panel);
+      panel.scrollIntoView({ block: "nearest" });
+    }
     queueRows.addEventListener("click", async (event) => {
       const button = event.target.closest(".queue-action");
       if (!button) return;
+      if (button.dataset.action === "move") {
+        openMovePanel(button);
+        return;
+      }
+      if (button.dataset.action === "arrived") {
+        button.disabled = true;
+        try {
+          await api(`/api/providers/${encodeURIComponent(providerId)}/queues/${encodeURIComponent(button.dataset.queueId)}/arrived`, {
+            method: "POST",
+            body: JSON.stringify({ arrived: true }),
+          });
+          await refreshProviderQueue();
+        } catch (error) {
+          button.disabled = false;
+          showError(error.message);
+        }
+        return;
+      }
       if (button.dataset.action === "remove") {
         const name = button.closest(".queue-table-row")?.querySelector(".customer-cell strong")?.textContent || "This customer";
         if (!window.confirm(`Remove ${name} from the queue? They will appear in the Dequeued tab and can be restored if they show up.`)) return;
@@ -914,6 +1041,38 @@
               appendText(row, "span", "", String(service.count));
               appendText(row, "span", "", service.avgMinutes === null ? "—" : `${service.avgMinutes} min`);
               reportServices.append(row);
+            }
+          }
+          const queueChanges = reportsCard.querySelector("#report-queue-changes");
+          if (queueChanges) {
+            queueChanges.replaceChildren();
+            const changes = report.queueChanges || [];
+            appendText(queueChanges, "h3", "queue-changes-heading", "Queue changes");
+            appendText(queueChanges, "p", "queue-changes-note", "Late customers moved to the end, provider upgrades with their justification, and check-ins.");
+            if (!changes.length) {
+              appendText(queueChanges, "p", "report-empty", "No queue changes in this period yet.");
+            } else {
+              const labels = {
+                late_demotion: "Moved to end — late",
+                upgrade: "Moved up by provider",
+                arrived: "Marked arrived",
+                arrival_removed: "Arrival mark removed",
+              };
+              for (const change of changes) {
+                const row = document.createElement("div");
+                row.className = "queue-change-row";
+                const who = change.tokenNumber
+                  ? `${change.customerName} (Token ${change.tokenNumber})`
+                  : change.customerName;
+                const places = change.from && change.to
+                  ? ` · place ${change.from} → ${change.to}`
+                  : "";
+                const why = change.reason ? ` · ${change.reason}` : "";
+                const note = change.note ? ` — ${change.note}` : "";
+                appendText(row, "span", "queue-change-main", `${labels[change.type] || change.type}: ${who}${places}${why}${note}`);
+                appendText(row, "span", "queue-change-time", formatCompletedAt(change.at));
+                queueChanges.append(row);
+              }
             }
           }
         } catch (error) {
