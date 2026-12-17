@@ -238,7 +238,7 @@
                   <div class="rating"><span aria-hidden="true">★</span> {{ provider.rating }} <span class="review-count">({{ provider.reviews }})</span></div>
                 </div>
                 <p class="provider-description">{{ provider.description }}</p>
-                <p class="provider-address"><span aria-hidden="true">⌖</span> {{ provider.address }}{% if provider.city or provider.state or provider.country %} · {{ provider.city or '' }}{% if provider.state %}{% if provider.city %}, {% endif %}{{ provider.state }}{% endif %}{% if provider.postalCode %} {{ provider.postalCode }}{% endif %}{% if provider.country %}{% if provider.city or provider.state %}, {% endif %}{{ provider.country }}{% endif %}{% endif %}</p>
+                <p class="provider-address"><span aria-hidden="true">⌖</span> {% if provider.address %}{{ provider.address }}{% if provider.city or provider.state or provider.country %} · {% endif %}{% endif %}{{ provider.city or '' }}{% if provider.state %}{% if provider.city %}, {% endif %}{{ provider.state }}{% endif %}{% if provider.postalCode %} {{ provider.postalCode }}{% endif %}{% if provider.country %}{% if provider.city or provider.state %}, {% endif %}{{ provider.country }}{% endif %}</p>
                 {% if provider.contactEmail or provider.contactPhone %}
                 <div class="provider-contact" aria-label="Business contact">
                   {% if provider.contactEmail %}<a href="mailto:{{ provider.contactEmail }}"><span aria-hidden="true">✉</span>{{ provider.contactEmail }}</a>{% endif %}
@@ -323,20 +323,31 @@
           <div><p class="eyebrow">PROVIDER SPACE</p><h1><span data-i18n-name>{{ provider.name }}</span> <span>✳</span></h1><p class="dashboard-subtitle">Here’s how things are moving at {{ provider.name }}.</p></div>
           <div class="dashboard-presentation-controls">
             <button class="button button-outline" id="toggle-presentation" type="button" aria-expanded="false" aria-controls="provider-dashboard-content">Expand display</button>
-            <button class="button button-dark" id="toggle-open" {% if provider.approvalStatus != 'approved' %}disabled title="Your listing must be approved first"{% endif %}><span class="status-dot"></span><span id="toggle-open-label">{% if provider.status == 'Open' %}Open For Queue{% else %}Queue Paused{% endif %}</span><span aria-hidden="true">⌄</span></button>
+            <button class="button button-dark" id="toggle-open" {% if provider.approvalStatus == 'rejected' %}disabled title="Your listing was not approved"{% endif %}><span class="status-dot"></span><span id="toggle-open-label">{% if provider.status == 'Open' %}Open For Queue{% else %}Queue Paused{% endif %}</span><span aria-hidden="true">⌄</span></button>
           </div>
         </div>
         {% if provider.approvalStatus != 'approved' %}
         <section class="approval-notice {% if provider.approvalStatus == 'rejected' %}approval-rejected{% endif %}" role="status">
           <div>
             <strong>Listing {{ provider.approvalStatus }}{% if provider.approvalStatus == 'pending' %} review{% endif %}</strong>
-            {% if provider.approvalStatus == 'pending' %}<p>Your listing is hidden from customers until an administrator approves it.</p>{% endif %}
+            {% if provider.approvalStatus == 'pending' %}<p>Your queue is live — your QR code and walk-ins work right now. Your listing will appear on the home page once an administrator approves it.</p>{% endif %}
             {% if provider.approvalStatus == 'rejected' %}<p>{{ provider.approvalNote or 'Update your listing details, then request another review.' }}</p>{% endif %}
           </div>
           {% if provider.approvalStatus == 'rejected' %}<button class="button button-outline" id="request-provider-review" type="button">Request another review</button>{% endif %}
         </section>
         {% endif %}
         <div id="provider-dashboard-content" class="provider-dashboard-content">
+        {% if provider_readiness and provider_readiness.percent < 100 %}
+        <section class="dashboard-card readiness-card" data-provider-panel="queue">
+          <div class="dashboard-card-heading"><div><p class="eyebrow">GETTING STARTED</p><h2>Your shop is {{ provider_readiness.percent }}% ready</h2></div></div>
+          <div class="readiness-bar" role="progressbar" aria-valuenow="{{ provider_readiness.percent }}" aria-valuemin="0" aria-valuemax="100"><span style="width: {{ provider_readiness.percent }}%"></span></div>
+          <ul class="readiness-list">
+            {% for item in provider_readiness['items'] %}
+            <li class="{% if item.done %}is-done{% endif %}"><span aria-hidden="true">{% if item.done %}✓{% else %}○{% endif %}</span> {{ item.label }}</li>
+            {% endfor %}
+          </ul>
+        </section>
+        {% endif %}
         <div class="metric-grid">
           {{ metric('People in queue', provider.people, 'Waiting or in service', '♙', 'provider-people-metric') }}
           {{ metric('Estimated wait', provider.wait|string + ' min', 'Based on your service time', '◷', 'provider-wait-metric') }}
@@ -399,7 +410,7 @@
             <div class="queue-table-footer"><span><strong id="people-count">{{ provider_queue|length }}</strong> customer{% if provider_queue|length != 1 %}s{% endif %} in your queue</span><button class="button button-dark" id="call-next" type="button" {% if not provider_queue or provider_queue|selectattr('status', 'equalto', 'serving')|list %}disabled{% endif %}>Start next <span aria-hidden="true">→</span></button></div>
           </section>
           <section class="dashboard-card provider-qr-card" data-provider-panel="queue">
-            {% if provider.approvalStatus == 'approved' %}
+            {% if provider.approvalStatus != 'rejected' %}
             <div class="ad-slot ad-slot-dashboard" data-ad-placement="dashboard" data-ad-provider="{{ provider.id }}" data-ad-category="{{ provider.category }}" hidden></div>
             <div class="dashboard-card-heading"><div><p class="eyebrow">CUSTOMER ENTRY</p><h2>Join the queue</h2></div></div>
             <img class="provider-qr-code" src="{{ url_for('provider_qr', provider_id=provider.id) }}" alt="QR code to discover {{ provider.name }} and join its queue" />
@@ -415,7 +426,7 @@
               <div class="provider-share-actions">
                 <button class="button button-dark" id="copy-provider-link" type="button">Copy link</button>
                 <button class="button button-outline" id="share-provider-link" type="button">Share…</button>
-                <a class="button button-outline" href="https://wa.me/?text={{ ('Join the queue at ' ~ provider.name ~ ' on YouAreNext: ' ~ walkin_url)|urlencode }}" target="_blank" rel="noopener">WhatsApp</a>
+                <a class="button button-outline" href="https://wa.me/?text={{ ('Namaste! Skip the line at ' ~ provider.name ~ ' — join the queue from your phone, no sign-up needed: ' ~ walkin_url ~ ' | नमस्ते! ' ~ provider.name ~ ' पर लाइन में खड़े होने की ज़रूरत नहीं — फोन से कतार में शामिल हों, साइन-अप की ज़रूरत नहीं।')|urlencode }}" target="_blank" rel="noopener">WhatsApp</a>
               </div>
               <p class="inline-notice" id="provider-share-notice" role="status" hidden></p>
             </div>
@@ -429,7 +440,7 @@
             </div>
             {% else %}
             <div class="dashboard-card-heading"><div><p class="eyebrow">CUSTOMER ENTRY</p><h2>Join the queue</h2></div></div>
-            <p>Your listing QR code will be available after approval.</p>
+            <p>Your QR code is paused because this listing was not approved.</p>
             {% endif %}
           </section>
           <section class="dashboard-card provider-profile-card" data-provider-panel="settings" hidden>
@@ -449,7 +460,7 @@
             <form class="provider-settings-form" id="provider-settings">
               <label>Business name<input name="name" maxlength="120" required value="{{ provider.name }}" /></label>
               <label>Category<select name="category">{% for category in provider_categories %}<option value="{{ category }}" {% if category == provider.category %}selected{% endif %}>{{ category }}</option>{% endfor %}</select></label>
-              <label>Address<input name="address" maxlength="200" required value="{{ provider.address }}" /></label>
+              <label>Address <small>(optional)</small><input name="address" maxlength="200" value="{{ provider.address }}" /></label>
               <label>Country<select name="country" data-country-select><option value="">Choose a country</option>{% for country in provider_locations %}<option value="{{ country }}" {% if provider.country == country %}selected{% endif %}>{{ country }}</option>{% endfor %}</select></label>
               <label>State<select name="state" data-state-select><option value="">Choose a state</option>{% for country, states in provider_locations.items() %}<optgroup label="{{ country }}" data-country-group="{{ country }}">{% for state in states %}<option value="{{ state }}" {% if provider.state == state %}selected{% endif %}>{{ state }}</option>{% endfor %}</optgroup>{% endfor %}</select></label>
               <label>City<input name="city" maxlength="100" value="{{ provider.city or '' }}" placeholder="e.g. Bettiah" /></label>
@@ -493,7 +504,7 @@
           </section>
           <section class="dashboard-card walk-in-card" data-provider-panel="queue">
             <div class="dashboard-card-heading"><div><p class="eyebrow">IN PERSON</p><h2>Add walk-in</h2></div></div>
-            {% if provider.approvalStatus == 'approved' %}
+            {% if provider.approvalStatus != 'rejected' %}
             <form class="provider-settings-form" id="walk-in-form">
               <label>Customer name <small>(optional)</small><input name="name" maxlength="100" autocomplete="name" placeholder="Leave blank for a token number" /></label>
               <details class="walkin-contact-details">
@@ -515,7 +526,7 @@
             </form>
             <p class="inline-notice" id="walk-in-notice" role="status" hidden></p>
             {% else %}
-            <p>Walk-ins can be added after your listing is approved.</p>
+            <p>Walk-ins are paused because this listing was not approved.</p>
             {% endif %}
           </section>
         </div>

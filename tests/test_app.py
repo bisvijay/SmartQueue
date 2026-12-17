@@ -565,7 +565,7 @@ class ApiTests(unittest.TestCase):
             self.assertTrue(response.data.startswith(b"\x89PNG"), asset)
             response.close()
 
-    def test_new_provider_requires_approval_to_appear_or_accept_queue_entries(self):
+    def test_new_provider_hidden_from_discovery_but_queue_works_before_approval(self):
         registration = self.client.post("/register", data={
             "name": "Pending Provider Owner",
             "email": "pending-owner@example.com",
@@ -587,6 +587,8 @@ class ApiTests(unittest.TestCase):
         provider = self.store.get("providers", provider_id)
         self.assertEqual(provider["approvalStatus"], "pending")
 
+        # Approval gates discovery only: hidden from home and the public
+        # list until approved...
         listing = self.client.get("/")
         public_api = self.client.get("/api/providers")
         self.assertNotIn(b"Pending Sample Service", listing.data)
@@ -594,13 +596,14 @@ class ApiTests(unittest.TestCase):
             provider_id,
             [str(provider["id"]) for provider in json.loads(public_api.data)],
         )
-        self.assertEqual(self.client.get(f"/providers/{provider_id}/qr.svg").status_code, 403)
-        self.assertEqual(self.client.get(f"/providers/{provider_id}/walk-in").status_code, 403)
+        # ...but the QR code, join page, and queue work from minute one.
+        self.assertEqual(self.client.get(f"/providers/{provider_id}/qr.svg").status_code, 200)
+        self.assertEqual(self.client.get(f"/providers/{provider_id}/walk-in").status_code, 200)
 
         self.create_account("customer", "approval-customer@example.com")
         self.login_account("approval-customer@example.com")
-        not_approved = self.client.post("/api/queues", json={"providerId": provider_id})
-        self.assertEqual(not_approved.status_code, 403)
+        joined = self.client.post("/api/queues", json={"providerId": provider_id})
+        self.assertEqual(joined.status_code, 201, joined.get_data(as_text=True))
 
         self.client.post("/logout")
         self.assertEqual(self.client.get("/?view=admin").status_code, 302)
@@ -612,6 +615,66 @@ class ApiTests(unittest.TestCase):
             403,
         )
         self.login_admin(password="incorrect-admin-password")
+
+    def test_pending_provider_dashboard_qr_walkin_and_readiness(self):
+        provider_user = self.create_account("provider", "instant-owner@example.com")
+        provider_id = str(provider_user["providerId"])
+        # create_account approves the listing; put it back to pending.
+        provider = self.store.get("providers", provider_id)
+        provider["approvalStatus"] = "pending"
+        self.store.put("providers", provider_id, provider, provider)
+
+        self.login_account("instant-owner@example.com")
+        dashboard = self.client.get("/?view=provider")
+        self.assertEqual(dashboard.status_code, 200)
+        self.assertIn(b"Your queue is live", dashboard.data)
+        self.assertIn(b"provider-qr-code", dashboard.data)
+        self.assertIn(b'id="walk-in-form"', dashboard.data)
+        self.assertIn(b"ready</h2>", dashboard.data)
+        self.assertIn(b"Add a photo of your shop", dashboard.data)
+
+        added = self.client.post(f"/api/providers/{provider_id}/walk-ins", json={})
+        self.assertEqual(added.status_code, 201, added.get_data(as_text=True))
+        started = self.client.post(f"/api/providers/{provider_id}/call-next")
+        self.assertEqual(started.status_code, 200, started.get_data(as_text=True))
+
+    def test_rejected_provider_cannot_operate_queue(self):
+        provider_user = self.create_account("provider", "rejected-owner@example.com")
+        provider_id = str(provider_user["providerId"])
+        provider = self.store.get("providers", provider_id)
+        provider["approvalStatus"] = "rejected"
+        provider["status"] = "Paused"
+        self.store.put("providers", provider_id, provider, provider)
+
+        self.assertEqual(self.client.get(f"/providers/{provider_id}/qr.svg").status_code, 403)
+        self.assertEqual(self.client.get(f"/providers/{provider_id}/walk-in").status_code, 403)
+        self.login_account("rejected-owner@example.com")
+        added = self.client.post(f"/api/providers/{provider_id}/walk-ins", json={})
+        self.assertEqual(added.status_code, 403)
+        dashboard = self.client.get("/?view=provider")
+        self.assertIn(b"QR code is paused", dashboard.data)
+
+    def test_provider_registration_without_address_or_postal_code(self):
+        registration = self.client.post("/register", data={
+            "name": "Minimal Provider",
+            "email": "minimal-owner@example.com",
+            "password": "another-long-password",
+            "confirm_password": "another-long-password",
+            "role": "provider",
+            "business_name": "Minimal Cuts",
+            "category": "Salon",
+            "address": "",
+            "country": "India",
+            "state": "Bihar",
+            "city": "Bettiah",
+            "postal_code": "",
+            "services": "",
+        })
+        self.assertEqual(registration.status_code, 303, registration.get_data(as_text=True))
+        owner = next(user for user in self.store.list("users") if user.get("email") == "minimal-owner@example.com")
+        provider = self.store.get("providers", str(owner["providerId"]))
+        self.assertEqual(provider["address"], "")
+        self.assertEqual(provider["approvalStatus"], "pending")
 
     def test_admin_can_approve_reject_and_provider_can_request_rereview(self):
         provider_owner = self.create_account(
@@ -1657,7 +1720,7 @@ class ApiTests(unittest.TestCase):
         self.assertIn(b'id="copy-provider-link"', dashboard.data)
         self.assertIn(b'id="share-provider-link"', dashboard.data)
         self.assertIn(b"https://wa.me/?text=", dashboard.data)
-        self.assertIn(b"Join%20the%20queue%20at", dashboard.data)
+        self.assertIn(b"Skip%20the%20line%20at", dashboard.data)
         script = self.client.get("/static/app.js")
         self.assertIn(b"navigator.share", script.data)
         self.assertIn(b"copy-provider-link", script.data)
@@ -1729,9 +1792,9 @@ class ApiTests(unittest.TestCase):
             "password": "another-long-password",
             "confirm_password": "another-long-password",
             "role": "provider",
-            "business_name": "Taylor's Salon",
+            "business_name": "",
             "category": "Salon",
-            "address": "",
+            "address": "123 Main Street, Seattle",
             "country": "USA",
             "state": "Washington",
             "city": "Seattle",
@@ -1743,13 +1806,13 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(invalid.status_code, 400)
         self.assertIn(b'value="Taylor Lee"', invalid.data)
         self.assertIn(b'value="taylor@example.com"', invalid.data)
-        self.assertIn(b'value="Taylor&#39;s Salon"', invalid.data)
+        self.assertIn(b'value="123 Main Street, Seattle"', invalid.data)
         self.assertIn(b'value="Cut, Color"', invalid.data)
         self.assertNotIn(b"another-long-password", invalid.data)
         self.assertIn(b"Your selected photo is saved", invalid.data)
         self.assertEqual(len(list((Path(self.app.config["DATA_DIR"]) / "registration_drafts").glob("*.jpg"))), 1)
 
-        details["address"] = "123 Main Street, Seattle"
+        details["business_name"] = "Taylor's Salon"
         details.pop("photo")
         retried = self.client.post("/register", data=details)
         self.assertEqual(retried.status_code, 303)
@@ -3563,8 +3626,9 @@ class ApiTests(unittest.TestCase):
             self.assertIn(b'data-provider-tab="' + tab + b'"', dashboard.data)
             self.assertIn(b'data-provider-panel="' + tab + b'"', dashboard.data)
         self.assertNotIn(b'data-provider-tab="walk-ins"', dashboard.data)
-        # Queue, QR code, and the walk-in form share the Queue tab page.
-        self.assertEqual(dashboard.data.count(b'data-provider-panel="queue"'), 3)
+        # Readiness checklist, queue, QR code, and the walk-in form share
+        # the Queue tab page.
+        self.assertEqual(dashboard.data.count(b'data-provider-panel="queue"'), 4)
         self.assertIn(b'id="report-chart"', dashboard.data)
 
         listed = self.client.get("/api/providers")

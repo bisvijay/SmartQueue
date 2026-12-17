@@ -205,9 +205,51 @@ def create_app(test_config=None):
         # providers are explicitly marked pending.
         return provider.get("approvalStatus", "approved")
 
-    def ensure_provider_approved(provider):
-        if provider_approval_status(provider) != "approved":
-            raise ApiError(403, "This provider is not approved to accept queue entries.")
+    def ensure_provider_can_operate(provider):
+        # Approval is background moderation for public discovery, not a
+        # gate on running the queue: a pending listing's QR code, walk-ins,
+        # and dashboard work from the first minute. Only a rejected
+        # listing is stopped from operating.
+        if provider_approval_status(provider) == "rejected":
+            raise ApiError(
+                403,
+                "This listing was not approved, so its queue is paused. "
+                "Update your details and request another review.",
+            )
+
+    def provider_readiness(provider):
+        """Setup checklist for a new shop: what is done, what is next.
+        Shown on the dashboard until everything is complete."""
+        queues = [
+            entry for entry in store.list("queues")
+            if str(entry.get("providerId")) == str(provider["id"])
+        ]
+        items = [
+            ("Add your services", bool(provider.get("services"))),
+            ("Add a photo of your shop", bool(provider.get("photoId"))),
+            ("Write a short tagline", bool((provider.get("description") or "").strip())),
+            (
+                "Set opening hours and days",
+                bool(provider.get("openTime") and provider.get("closeTime")
+                     and provider.get("operationDays")),
+            ),
+            ("Add a contact phone", bool(provider.get("contactPhone"))),
+            (
+                "Share your QR code",
+                any(entry.get("source") == "qr" for entry in queues),
+            ),
+            (
+                "Serve your first customer",
+                any(entry.get("status") == "completed" for entry in queues),
+            ),
+        ]
+        done = sum(1 for _, complete in items if complete)
+        return {
+            "percent": round(done * 100 / len(items)),
+            "items": [
+                {"label": label, "done": complete} for label, complete in items
+            ],
+        }
 
     def provider_is_private(provider):
         # A private listing stays out of public discovery, but the provider
@@ -796,7 +838,7 @@ def create_app(test_config=None):
             raise ApiError(400, "Only walk-in customer details can be submitted.")
         store.lock_providers([provider["id"]])
         provider = require_provider(str(provider["id"]))
-        ensure_provider_approved(provider)
+        ensure_provider_can_operate(provider)
         if provider.get("status") != "Open":
             raise ApiError(409, "This provider is not accepting customers right now.")
         if provider_is_frozen(provider):
@@ -1747,6 +1789,7 @@ def create_app(test_config=None):
             joined_ids=joined_ids,
             view=view,
             provider=provider,
+            provider_readiness=provider_readiness(provider) if view == "provider" and provider else None,
             provider_queue=provider_queue,
             serving_slots_full=serving_slots_full if view == "provider" else False,
             admin_providers=all_providers if view == "admin" else [],
@@ -2063,15 +2106,17 @@ def create_app(test_config=None):
             errors["business_name"] = "Enter your business name (up to 120 characters)."
         if form["category"] not in PROVIDER_CATEGORIES:
             errors["category"] = "Choose a business category."
-        if not form["address"] or len(form["address"]) > 200:
-            errors["address"] = "Enter your business address (up to 200 characters)."
+        # Address and PIN code can be added later from settings; getting
+        # the queue running comes first.
+        if len(form["address"]) > 200:
+            errors["address"] = "Business address must be no longer than 200 characters."
         if form["country"] not in PROVIDER_LOCATIONS:
             errors["country"] = "Choose your business country."
         elif form["state"] not in PROVIDER_LOCATIONS[form["country"]]:
             errors["state"] = "Choose the state for the selected country."
         if not form["city"] or len(form["city"]) > 100:
             errors["city"] = "Enter your business city (up to 100 characters)."
-        if not valid_postal_code(form["country"], form["postal_code"]):
+        if form["postal_code"] and not valid_postal_code(form["country"], form["postal_code"]):
             errors["postal_code"] = (
                 "Enter the 6-digit PIN code for India."
                 if form["country"] == "India"
@@ -2291,7 +2336,7 @@ def create_app(test_config=None):
     @app.get("/providers/<provider_id>/qr.svg")
     def provider_qr(provider_id):
         provider = require_provider(provider_id)
-        ensure_provider_approved(provider)
+        ensure_provider_can_operate(provider)
         target_url = url_for("public_walk_in", provider_id=provider["id"], _external=True)
         qr = qrcode.QRCode(box_size=8, border=2)
         qr.add_data(target_url)
@@ -2323,7 +2368,7 @@ def create_app(test_config=None):
     @app.route("/providers/<provider_id>/walk-in", methods=["GET", "POST"])
     def public_walk_in(provider_id):
         provider = require_provider(provider_id)
-        ensure_provider_approved(provider)
+        ensure_provider_can_operate(provider)
         device_id = device_cookie_id()
         if request.method == "GET":
             return render_template(
@@ -2970,7 +3015,7 @@ def create_app(test_config=None):
             store.lock_accounts([user["id"]])
             store.lock_providers([provider_id])
             provider = require_provider(provider_id)
-            ensure_provider_approved(provider)
+            ensure_provider_can_operate(provider)
             if provider.get("status") != "Open":
                 raise ApiError(409, "This provider is not accepting customers right now.")
             if provider_is_frozen(provider):
@@ -3124,7 +3169,7 @@ def create_app(test_config=None):
         with store.transaction():
             store.lock_providers([provider_id])
             _, provider = require_owned_provider(provider_id)
-            ensure_provider_approved(provider)
+            ensure_provider_can_operate(provider)
             active = active_provider_queues(provider_id)
             if sum(1 for queue in active if queue.get("status") == "serving") >= provider_staff_limit(provider):
                 raise ApiError(409, "All your staff are busy. Complete a service before starting another.")
@@ -3254,13 +3299,18 @@ def create_app(test_config=None):
             if not isinstance(body["status"], str) or body["status"] not in {"Open", "Paused"}:
                 raise ApiError(400, "Status must be Open or Paused.")
             if body["status"] == "Open":
-                ensure_provider_approved(provider)
+                ensure_provider_can_operate(provider)
             provider["status"] = body["status"]
-        for key, limit in (("name", 120), ("address", 200), ("hours", 100)):
+        for key, limit in (("name", 120), ("hours", 100)):
             if key in body:
                 if not isinstance(body[key], str) or not body[key].strip() or len(body[key].strip()) > limit:
                     raise ApiError(400, f"{key} must contain 1 to {limit} characters.")
                 provider[key] = body[key].strip()
+        if "address" in body:
+            # Address is optional; an empty value clears it.
+            if not isinstance(body["address"], str) or len(body["address"].strip()) > 200:
+                raise ApiError(400, "address must be no longer than 200 characters.")
+            provider["address"] = body["address"].strip()
         if {"country", "state", "city", "postalCode"} & set(body):
             # Location is edited as a set: a supplied country must be a
             # supported one, a supplied state must belong to the
@@ -3565,7 +3615,7 @@ def create_app(test_config=None):
             if not queue or str(queue.get("providerId")) != provider_id:
                 raise ApiError(404, "Queue entry not found.")
             if body["action"] == "serve":
-                ensure_provider_approved(provider)
+                ensure_provider_can_operate(provider)
                 if queue.get("status") != "waiting":
                     raise ApiError(409, "Only waiting customers can be started.")
                 if sum(1 for entry in active_provider_queues(provider_id) if entry.get("status") == "serving") >= provider_staff_limit(provider):
