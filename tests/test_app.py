@@ -976,6 +976,12 @@ class ApiTests(unittest.TestCase):
         self.assertIn(b"/queue-for-salons", home.data)
         home.close()
 
+    def test_static_assets_are_cache_busted(self):
+        home = self.client.get("/")
+        self.assertIn(b"styles.css?v=", home.data)
+        self.assertIn(b"app.js?v=", home.data)
+        home.close()
+
     def test_profile_page_updates_name_contact_and_address(self):
         # Signed out: profile sends you to login.
         visitor = self.app.test_client()

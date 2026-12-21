@@ -69,3 +69,31 @@
     getTheme: () => current,
   };
 })();
+
+/* Mobile hamburger menu: header links collapse under the three-line
+ * button at phone/tablet widths (CSS decides visibility). */
+(() => {
+  "use strict";
+  const toggle = document.querySelector(".menu-toggle");
+  const header = document.querySelector(".site-header");
+  const nav = document.getElementById("main-nav");
+  if (!toggle || !header || !nav) return;
+
+  function setOpen(open) {
+    header.classList.toggle("nav-open", open);
+    toggle.setAttribute("aria-expanded", open ? "true" : "false");
+    toggle.setAttribute("aria-label", open ? "Close menu" : "Menu");
+  }
+  toggle.addEventListener("click", () => {
+    setOpen(!header.classList.contains("nav-open"));
+  });
+  nav.addEventListener("click", (event) => {
+    if (event.target.closest("a, button")) setOpen(false);
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") setOpen(false);
+  });
+  window.addEventListener("resize", () => {
+    if (window.innerWidth > 900) setOpen(false);
+  });
+})();

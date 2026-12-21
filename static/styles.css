@@ -1148,3 +1148,58 @@ img, video, svg { max-width: 100%; }
   .queue-table-heading { display: none; }
   .dashboard-page { width: calc(100% - 32px); }
 }
+
+/* Expanded/presentation dashboard on phones: named grid areas from the
+   desktop layout must be cleared too, or the cards overlap in one cell
+   and the queue (with its people) hides behind the QR card. */
+@media (max-width: 900px) {
+  .presentation-expanded .live-queue-card,
+  .presentation-expanded .provider-qr-card,
+  .presentation-expanded .walk-in-card,
+  .walk-in-card { grid-area: auto; grid-column: auto; }
+  .live-queue-card { order: 1; }
+  .provider-qr-card { order: 2; }
+  .walk-in-card { order: 3; }
+  .presentation-expanded .live-queue-card #queue-rows {
+    max-height: none; overflow-y: visible;
+  }
+}
+
+/* Hamburger menu (three lines) on phones/tablets: nav links live in a
+   dropdown panel under the header instead of a pill row. */
+.menu-toggle { display: none; }
+@media (max-width: 900px) {
+  .header-inner { padding-bottom: 10px; }
+  .signed-in-meta { display: none; }
+  .theme-picker, .language-picker { max-width: 86px; }
+  .menu-toggle {
+    display: inline-flex; flex-direction: column; align-items: center;
+    justify-content: center; gap: 5px; width: 44px; height: 44px;
+    flex: 0 0 auto; border: 1px solid #d8ded2; border-radius: 12px;
+    background: #fff; cursor: pointer; padding: 0;
+  }
+  .menu-toggle span {
+    display: block; width: 20px; height: 2px; border-radius: 2px;
+    background: var(--green-dark); transition: transform .18s ease, opacity .18s ease;
+  }
+  .site-header.nav-open .menu-toggle span:nth-child(1) { transform: translateY(7px) rotate(45deg); }
+  .site-header.nav-open .menu-toggle span:nth-child(2) { opacity: 0; }
+  .site-header.nav-open .menu-toggle span:nth-child(3) { transform: translateY(-7px) rotate(-45deg); }
+  .main-nav { display: none; }
+  .site-header.nav-open .main-nav {
+    display: flex; flex-direction: column; align-items: stretch;
+    order: 3; flex-basis: 100%; margin: 10px 0 2px; padding: 6px;
+    gap: 2px; overflow: visible;
+    border: 1px solid #e2e7dc; border-radius: 16px; background: #fff;
+    box-shadow: 0 18px 40px rgba(37, 51, 40, .12);
+  }
+  .site-header.nav-open .main-nav .nav-link {
+    display: flex; align-items: center; min-height: 48px;
+    padding: 0 16px; border: 0; border-radius: 10px;
+    background: transparent; font-size: 15px; text-align: left;
+  }
+  .site-header.nav-open .main-nav .nav-link:hover { background: #f3f7f1; }
+  .site-header.nav-open .main-nav .nav-link.active {
+    background: var(--accent-soft); color: var(--green-dark);
+  }
+}

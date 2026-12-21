@@ -27,7 +27,7 @@
           <a class="brand" href="{{ url_for('home') }}" aria-label="YouAreNext home">
             <img class="brand-logo" src="{{ url_for('branding_asset', asset_name='logo.png', v='3') }}" alt="YouAreNext" />
           </a>
-          <nav class="main-nav" aria-label="Main navigation">
+          <nav class="main-nav" id="main-nav" aria-label="Main navigation">
             <a class="nav-link" href="{{ url_for('home') }}">Discover</a>
             <a class="nav-link" href="{{ url_for('how_to_use') }}">How to use</a>
             <a class="nav-link active" href="{{ url_for('contact') }}">Contact us</a>
@@ -61,6 +61,7 @@
             <a class="button button-dark signup-link" href="{{ url_for('register') }}">Sign up</a>
             <a class="nav-link login-link" href="{{ url_for('login') }}">Log in</a>
             {% endif %}
+            <button class="menu-toggle" type="button" aria-label="Menu" aria-expanded="false" aria-controls="main-nav"><span></span><span></span><span></span></button>
           </div>
         </div>
       </header>
