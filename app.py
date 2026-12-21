@@ -1223,12 +1223,24 @@ def create_app(test_config=None):
 
     SITE_ORIGIN = "https://youarenext.in"
 
+    # Cache-busting version for static assets: phones (Safari especially)
+    # cache styles.css aggressively, so a layout fix can look "not
+    # deployed" until the URL changes. Hash the asset bytes at startup.
+    import hashlib as _hashlib
+    _asset_hash = _hashlib.sha256()
+    for _name in ("styles.css", "app.js", "i18n.js", "theme.js", "ads.js"):
+        _path = Path(app.static_folder) / _name
+        if _path.exists():
+            _asset_hash.update(_path.read_bytes())
+    ASSET_VERSION = _asset_hash.hexdigest()[:12]
+
     @app.context_processor
     def inject_template_state():
         return {
             "current_user": current_user(),
             "csrf_token": csrf_token,
             "site_origin": SITE_ORIGIN,
+            "asset_version": ASSET_VERSION,
             "admin_authenticated": bool(app.config["ADMIN_PASSWORD"] and session.get("admin_authenticated") is True),
         }
 

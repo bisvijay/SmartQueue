@@ -1135,3 +1135,16 @@ img, video, svg { max-width: 100%; }
   html { scroll-behavior: auto; }
   *, *::before, *::after { transition: none !important; animation: none !important; }
 }
+
+/* Dashboard must stack on phones/tablets — explicit, after every
+   earlier grid rule, including presentation (expanded) mode. */
+@media (max-width: 900px) {
+  .provider-dashboard-grid,
+  .presentation-expanded .provider-dashboard-grid {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: none;
+  }
+  .presentation-expanded .provider-dashboard-content { height: auto; }
+  .queue-table-heading { display: none; }
+  .dashboard-page { width: calc(100% - 32px); }
+}
