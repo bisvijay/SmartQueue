@@ -545,14 +545,22 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(script.status_code, 200)
         body = script.get_data(as_text=True)
         self.assertIn("smartqueue.theme", body)
-        for theme_id in ("brand", "marigold", "sindoor", "rani", "peacock"):
+        for theme_id in ("aurora", "sunset", "ocean", "ultraviolet", "citrus", "cosmic"):
             self.assertIn(theme_id, body)
+        # Theme labels are English-only and shielded from the Hindi translator.
+        for hindi_label in ("क्लासिक", "ब्रांड", "गेंदा", "सिंदूर", "रानी गुलाबी", "मोर पंख"):
+            self.assertNotIn(hindi_label, body)
+        self.assertIn("data-no-i18n", body)
+        self.assertIn("LEGACY_THEMES", body)
         script.close()
         styles = self.client.get("/static/styles.css")
         css = styles.get_data(as_text=True)
-        for theme_id in ("brand", "marigold", "sindoor", "rani", "peacock"):
+        for theme_id in ("sunset", "ocean", "ultraviolet", "citrus", "cosmic"):
             self.assertIn(f'[data-theme="{theme_id}"]', css)
         self.assertIn("--page-bg", css)
+        self.assertIn("--accent-gradient: linear-gradient", css)
+        self.assertIn("--hero-gradient: linear-gradient", css)
+        self.assertIn("background: var(--accent-gradient)", css)
         styles.close()
 
     def test_logo_assets_are_served_and_used_in_header(self):
@@ -1275,6 +1283,13 @@ class ApiTests(unittest.TestCase):
         self.assertIn(".header-actions { flex-basis: 100%; flex-wrap: wrap;", styles)
         self.assertIn(".theme-picker, .language-picker { font-size: 11px;", styles)
         self.assertIn(".customer-cell small { font-size: 9.5px; }", styles)
+        # Compact one-row mobile header: pickers move into the hamburger
+        # dropdown (theme.js relocates them), actions stay on the logo row.
+        self.assertIn(".site-header:has(.menu-toggle) .header-actions", styles)
+        self.assertIn(".main-nav .header-pickers", styles)
+        theme_js = self.client.get("/static/theme.js").get_data(as_text=True)
+        self.assertIn("placePickers", theme_js)
+        self.assertIn("nav.append(pickers)", theme_js)
 
     def test_tagline_hero_card_and_info_pages(self):
         home = self.client.get("/")

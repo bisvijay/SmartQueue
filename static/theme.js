@@ -1,34 +1,48 @@
-/* YouAreNext theme picker: festive Indian color themes, kept simple and
- * sober — a theme only swaps the accent palette (CSS variables in
- * styles.css); layout and content never change. The choice persists in
- * localStorage, and a small inline snippet in each page's <head> applies a
- * saved theme before first paint.
+/* YouAreNext theme picker: modern gradient themes. A theme swaps the
+ * accent palette and gradients (CSS variables in styles.css); layout and
+ * content never change. Labels are English-only (data-no-i18n keeps the
+ * Hindi translator away from them). The choice persists in localStorage,
+ * and a small inline snippet in each page's <head> applies a saved theme
+ * before first paint. Saved choices from the old theme set map to the
+ * closest new gradient so nobody's preference is reset.
  */
 (() => {
   "use strict";
 
   const STORAGE_KEY = "smartqueue.theme";
   const THEMES = [
-    { id: "classic", label: "Classic · क्लासिक" },
-    { id: "brand", label: "Brand · ब्रांड" },
-    { id: "marigold", label: "Marigold · गेंदा" },
-    { id: "sindoor", label: "Sindoor · सिंदूर" },
-    { id: "rani", label: "Rani Pink · रानी गुलाबी" },
-    { id: "peacock", label: "Peacock · मोर पंख" },
+    { id: "aurora", label: "Aurora" },
+    { id: "sunset", label: "Sunset" },
+    { id: "ocean", label: "Ocean" },
+    { id: "ultraviolet", label: "Ultraviolet" },
+    { id: "citrus", label: "Citrus Pop" },
+    { id: "cosmic", label: "Cosmic" },
   ];
+  const LEGACY_THEMES = {
+    classic: "aurora",
+    brand: "ocean",
+    marigold: "citrus",
+    sindoor: "sunset",
+    rani: "ultraviolet",
+    peacock: "aurora",
+  };
+  const DEFAULT_THEME = "aurora";
 
-  let current = "classic";
+  function normalizeTheme(id) {
+    const mapped = LEGACY_THEMES[id] || id;
+    return THEMES.some((theme) => theme.id === mapped) ? mapped : DEFAULT_THEME;
+  }
+
+  let current = DEFAULT_THEME;
   try {
-    const saved = window.localStorage.getItem(STORAGE_KEY);
-    if (THEMES.some((theme) => theme.id === saved)) current = saved;
+    current = normalizeTheme(window.localStorage.getItem(STORAGE_KEY));
   } catch (error) {
-    current = "classic";
+    current = DEFAULT_THEME;
   }
 
   function applyTheme(id) {
-    current = THEMES.some((theme) => theme.id === id) ? id : "classic";
-    if (current === "classic") delete document.documentElement.dataset.theme;
-    else document.documentElement.dataset.theme = current;
+    current = normalizeTheme(id);
+    document.documentElement.dataset.theme = current;
     try {
       window.localStorage.setItem(STORAGE_KEY, current);
     } catch (error) {
@@ -46,7 +60,8 @@
     wrap.className = "theme-picker-wrap";
     const select = document.createElement("select");
     select.className = "theme-picker";
-    select.setAttribute("aria-label", "Theme / थीम चुनें");
+    select.setAttribute("aria-label", "Theme");
+    wrap.setAttribute("data-no-i18n", "");
     for (const theme of THEMES) {
       const option = document.createElement("option");
       option.value = theme.id;
@@ -79,6 +94,25 @@
   const nav = document.getElementById("main-nav");
   if (!toggle || !header || !nav) return;
 
+  /* Compact mobile header: at phone/tablet widths the theme/language
+   * pickers live at the bottom of the hamburger dropdown instead of in
+   * the header row, so logo + avatar + Sign out + hamburger fit on one
+   * row. On wider screens they return to their original spot. Both
+   * pickers are injected before this runs (deferred scripts keep order:
+   * i18n.js, then theme.js). */
+  const pickers = header.querySelector(".header-pickers");
+  const pickersHome = pickers ? pickers.parentNode : null;
+  const pickersNext = pickers ? pickers.nextSibling : null;
+  function placePickers() {
+    if (!pickers || !pickersHome) return;
+    if (window.innerWidth <= 900) {
+      if (pickers.parentNode !== nav) nav.append(pickers);
+    } else if (pickers.parentNode !== pickersHome) {
+      pickersHome.insertBefore(pickers, pickersNext);
+    }
+  }
+  placePickers();
+
   function setOpen(open) {
     header.classList.toggle("nav-open", open);
     toggle.setAttribute("aria-expanded", open ? "true" : "false");
@@ -95,5 +129,6 @@
   });
   window.addEventListener("resize", () => {
     if (window.innerWidth > 900) setOpen(false);
+    placePickers();
   });
 })();
