@@ -104,7 +104,7 @@ h1, h2, h3, p { margin-top: 0; }
 .search-icon { color: var(--accent-text); font-size: 26px; line-height: 1; transform: rotate(-20deg); }
 .search-field input, .location-field input { border: 0; outline: 0; background: transparent; color: #353c36; font-size: 12px; }
 .search-field input { flex: 1; min-width: 0; }
-.search-field input::placeholder { color: #9da39c; }
+.search-field input::placeholder { color: #5f6b60; opacity: 1; }
 .search-divider { height: 29px; width: 1px; background: #e8eae5; margin: 0 18px; }
 .location-field { width: 210px; gap: 8px; padding-right: 12px; }
 .location-icon { color: #668068; font-size: 19px; }
@@ -729,7 +729,7 @@ h1, h2, h3, p { margin-top: 0; }
 .admin-inquiry-head small { color: #858d84; font-size: 9px; }
 .admin-inquiry-contact { margin: 4px 0 0; color: #507451; font-size: 10px; }
 .admin-inquiry-message { margin: 6px 0 10px; color: #4c554d; font-size: 11px; line-height: 1.65; white-space: pre-wrap; }
-.registration-field input::placeholder { color: #a0a69e; }
+.registration-field input::placeholder { color: #5f6b60; opacity: 1; }
 .registration-field input[type="file"] { height: auto; min-height: 42px; padding: 8px; color: #667166; font-size: 10px; }
 .registration-field input[type="file"]::file-selector-button { margin-right: 10px; padding: 7px 10px; border: 0; border-radius: 4px; background: var(--accent-soft); color: var(--accent-mid); font: inherit; font-weight: 700; cursor: pointer; }
 .photo-preview { display: flex; align-items: center; gap: 10px; color: #677367; font-size: 9px; }
